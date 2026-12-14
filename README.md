@@ -15,7 +15,7 @@ Your `api_token` is a full-access credential to your KYCAID account and it does 
 
 The SDK authenticates with a `form_token` instead: a token scoped to one applicant and one form, which your own backend mints with the `api_token`.
 
-1. Your backend creates (or finds) the applicant and calls [`POST /forms/{form_id}/urls`](https://docs.kycaid.com/api/forms/form-get-url) with your `api_token` and the `applicant_id` in the body.
+1. Your backend creates (or finds) the applicant and calls [`POST /forms/{form_id}/urls`](https://docs.kycaid.com/objects/forms/retrieve-form-url) with your `api_token` and the `applicant_id` in the body.
 2. Your backend returns `form_token`, `form_id` and `applicant_id` to the app.
 3. The app passes them to the `KYCAID` component.
 
