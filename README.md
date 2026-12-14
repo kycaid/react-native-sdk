@@ -5,8 +5,10 @@ A React Native component that allows you to quickly integrate the KYCAID service
 
 ## Installation   
 
+Install the SDK **together with** `@kycaid/react-native-webview`, which the SDK renders the verification form in. The WebView has native code, and React Native autolinking links only the packages listed in your app's own `package.json`: if the WebView is installed only as a dependency of the SDK, its native module is not linked and the SDK fails at runtime with `Cannot read property 'isFileUploadSupported' of null`. On iOS, run `cd ios && pod install` afterwards. On Android, `@kycaid/react-native-webview` 22.6.3 or newer is required for apps with `compileSdkVersion` 33 or newer and for apps on the New Architecture (the default since React Native 0.76); it needs React Native 0.65 or newer.
+
 ```bash
-$ npm install @kycaid/react-native-sdk
+$ npm install @kycaid/react-native-sdk @kycaid/react-native-webview
 ```
    
 ## Usage
