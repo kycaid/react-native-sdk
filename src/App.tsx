@@ -1,4 +1,4 @@
-import React, { FC, ReactElement, useEffect, useRef } from 'react';
+import React, { FC, ReactElement, useEffect, useRef, useState } from 'react';
 import { Linking } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { Provider, useDispatch, useSelector } from 'react-redux';
@@ -41,6 +41,7 @@ const KYCaidComponent: FC<Props> = ({
   const verificationData = useSelector(selectGetVerificationData);
   const verificationError = useSelector(selectGetVerificationError);
   const requestedVerificationRef = useRef<string | undefined>(undefined);
+  const [verificationFailed, setVerificationFailed] = useState(false);
 
   useEffect(() => {
     dispatch(generateForm(config));
@@ -54,8 +55,9 @@ const KYCaidComponent: FC<Props> = ({
   }, [verificationData?.verification_id]);
 
   useEffect(() => {
-    if (verificationError) {
+    if (verificationError && requestedVerificationRef.current) {
       requestedVerificationRef.current = undefined;
+      setVerificationFailed(true);
     }
   }, [verificationError]);
 
@@ -89,6 +91,9 @@ const KYCaidComponent: FC<Props> = ({
 
     if (decision === 'complete') {
       requestVerification();
+
+      // The form shows only its loader after the redirect, so let the response page through.
+      return verificationFailed;
     } else if (decision === 'external') {
       Linking.openURL(request.url).catch(() => undefined);
     }
@@ -97,6 +102,8 @@ const KYCaidComponent: FC<Props> = ({
   }
 
   const formUrl = generatedForm?.form_url ? `${generatedForm?.form_url}?reactNative=1${config.language ? `&lang=${config.language}` : ''}` : '';
+
+  const sourceUrl = verificationFailed && config.response_url ? config.response_url : formUrl;
 
   return (
     <WebView
@@ -114,7 +121,7 @@ const KYCaidComponent: FC<Props> = ({
       allowFileAccessFromFileURLs={false}
       allowUniversalAccessFromFileURLs={false}
       source={{
-        uri: formUrl || ''
+        uri: sourceUrl
       }}
       onShouldStartLoadWithRequest={onShouldStartLoadWithRequest}
       onNavigationStateChange={onNavigationStateChange}

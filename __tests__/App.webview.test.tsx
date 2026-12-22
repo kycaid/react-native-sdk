@@ -82,7 +82,7 @@ describe('KYCAID WebView navigation and media policy', () => {
     openURL.mockRestore();
   });
 
-  it('grants media only to the host the WebView shows, never WebView-wide', async () => {
+  it('asks the WebView to limit media capture to the host it shows', async () => {
     await renderSdk();
 
     expect(lastProps().mediaCapturePermissionGrantType).toBe('grantIfSameHostElseDeny');
@@ -208,5 +208,30 @@ describe('KYCAID WebView navigation and media policy', () => {
     expect(verificationCallback).toHaveBeenCalledWith(
       expect.objectContaining({ verification_id: VERIFICATION_ID }),
     );
+  });
+
+  it('loads response_url in the WebView when every verification request failed', async () => {
+    mockedAxios.get.mockImplementation(() => Promise.reject(new Error('Network Error')));
+    const verificationCallback = await renderSdk();
+    verificationCallback.mockClear();
+
+    await act(async () => {
+      expect(navigate(RESPONSE_URL, true)).toBe(false);
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+    });
+
+    expect(verificationRequests()).toHaveLength(3);
+    expect(lastProps().source.uri).toBe(RESPONSE_URL);
+
+    await act(async () => {
+      expect(navigate(RESPONSE_URL, true)).toBe(true);
+      lastProps().onNavigationStateChange({ url: RESPONSE_URL });
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+    });
+
+    expect(verificationRequests()).toHaveLength(6);
+    expect(lastProps().source.uri).toBe(RESPONSE_URL);
+    expect(openURL).not.toHaveBeenCalled();
+    expect(verificationCallback).not.toHaveBeenCalled();
   });
 });
