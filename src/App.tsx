@@ -1,10 +1,12 @@
 import React, { FC, ReactElement, useEffect, useRef } from 'react';
 import { Linking } from 'react-native';
-import { WebView } from '@kycaid/react-native-webview';
+import { WebView } from 'react-native-webview';
 import { Provider, useDispatch, useSelector } from 'react-redux';
+import { Dispatch } from 'redux';
 import { store } from './store/store';
 import { getOrigin, NavigationRequest, resolveNavigation } from './webview/navigationPolicy';
 import {
+  FormsAction,
   generateForm,
   getVerification,
   resetVerificationData,
@@ -12,6 +14,7 @@ import {
   selectGetVerificationData,
   selectGetVerificationError,
   VerificationData,
+  VerificationsAction,
 } from './store';
 
 export interface Config {
@@ -33,12 +36,11 @@ const KYCaidComponent: FC<Props> = ({
   config,
   verificationCallback,
 }): ReactElement => {
-  const dispatch = useDispatch();
+  const dispatch = useDispatch<Dispatch<FormsAction | VerificationsAction>>();
   const generatedForm = useSelector(selectGenerateFormData);
   const verificationData = useSelector(selectGetVerificationData);
   const verificationError = useSelector(selectGetVerificationError);
-  const webviewRef = useRef();
-  const requestedVerificationRef = useRef<string>();
+  const requestedVerificationRef = useRef<string | undefined>(undefined);
 
   useEffect(() => {
     dispatch(generateForm(config));
@@ -98,8 +100,6 @@ const KYCaidComponent: FC<Props> = ({
 
   return (
     <WebView
-      ref={() => webviewRef}
-      useWebKit={true}
       originWhitelist={['*']}
       bounces={true}
       allowsInlineMediaPlayback={true}
@@ -110,6 +110,9 @@ const KYCaidComponent: FC<Props> = ({
       autoManageStatusBarEnabled={false}
       useWebView2={true}
       incognito={true}
+      allowFileAccess={false}
+      allowFileAccessFromFileURLs={false}
+      allowUniversalAccessFromFileURLs={false}
       source={{
         uri: formUrl || ''
       }}

@@ -6,7 +6,7 @@ import TestRenderer, { act, ReactTestRenderer } from 'react-test-renderer';
 jest.mock('axios');
 
 const webviewProps: any[] = [];
-jest.mock('@kycaid/react-native-webview', () => {
+jest.mock('react-native-webview', () => {
   const R = require('react');
   return {
     WebView: R.forwardRef((props: any, _ref: any) => {
@@ -88,6 +88,18 @@ describe('KYCAID WebView navigation and media policy', () => {
     expect(lastProps().mediaCapturePermissionGrantType).toBe('grantIfSameHostElseDeny');
     expect(typeof lastProps().onShouldStartLoadWithRequest).toBe('function');
     expect(lastProps().source.uri).toBe(`${FORM_URL}?reactNative=1`);
+  });
+
+  it('plays the camera preview inline and keeps local files out of reach', async () => {
+    await renderSdk();
+
+    expect(lastProps()).toMatchObject({
+      allowsInlineMediaPlayback: true,
+      mediaPlaybackRequiresUserAction: false,
+      allowFileAccess: false,
+      allowFileAccessFromFileURLs: false,
+      allowUniversalAccessFromFileURLs: false,
+    });
   });
 
   it('loads the form origin in the WebView without opening anything outside', async () => {

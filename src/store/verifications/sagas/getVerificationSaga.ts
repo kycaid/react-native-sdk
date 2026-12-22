@@ -26,7 +26,7 @@ export function* getVerificationSaga(action: GetVerificationFetch) {
     const { data } = yield retry(VERIFICATION_REQUEST_ATTEMPTS, VERIFICATION_REQUEST_DELAY_MS, getRequest, action.payload);
 
     yield put(getVerificationData(data));
-  } catch (error) {
+  } catch (error: any) {
     console.log(`Error during fetch verification data: ${error.message} ${error.stack}`);
 
     yield put(getVerificationError(error));

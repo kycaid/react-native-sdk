@@ -1,5 +1,4 @@
 import React from 'react';
-import { withNavigationItem } from 'hybrid-navigation';
 import {
   LogBox,
   StyleSheet,
@@ -46,11 +45,7 @@ function App() {
   )
 }
 
-export default withNavigationItem({
-  titleItem: {
-    title: 'KYCAID SDK',
-  },
-})(App)
+export default App
 
 const styles = StyleSheet.create({
   container: {

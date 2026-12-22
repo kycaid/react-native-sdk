@@ -8,7 +8,7 @@ const sagaMiddleware = createSagaMiddleware();
 const composeEnhancer: typeof compose = (window as any).__REDUX_DEVTOOLS_EXTENSION_COMPOSE__ || compose;
 
 function configureStore() {
-  const store = createStore(rootReducer, composeEnhancer(applyMiddleware(sagaMiddleware)));
+  const store = createStore(rootReducer, undefined, composeEnhancer(applyMiddleware(sagaMiddleware)));
 
   sagaMiddleware.run(rootSaga);
 
