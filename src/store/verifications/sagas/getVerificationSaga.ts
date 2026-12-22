@@ -1,5 +1,5 @@
 import axios from 'axios';
-import { call, put } from 'redux-saga/effects';
+import { put, retry } from 'redux-saga/effects';
 
 import { apiConfig } from '../../../api/auth';
 import {
@@ -8,6 +8,9 @@ import {
   GetVerificationFetch,
   GetVerificationPayload,
 } from '../actions';
+
+const VERIFICATION_REQUEST_ATTEMPTS = 3;
+const VERIFICATION_REQUEST_DELAY_MS = 500;
 
 export const getRequest = (payload: GetVerificationPayload) => {
   const requestConfig = apiConfig(payload);
@@ -20,7 +23,7 @@ export const getRequest = (payload: GetVerificationPayload) => {
 
 export function* getVerificationSaga(action: GetVerificationFetch) {
   try {
-    const { data } = yield call(() => getRequest(action.payload));
+    const { data } = yield retry(VERIFICATION_REQUEST_ATTEMPTS, VERIFICATION_REQUEST_DELAY_MS, getRequest, action.payload);
 
     yield put(getVerificationData(data));
   } catch (error) {
