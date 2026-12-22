@@ -39,6 +39,25 @@ describe('resolveNavigation', () => {
     expect(topFrame(RESPONSE_URL)).toBe('complete');
   });
 
+  it.each([
+    ['https://customer.example.com', 'https://customer.example.com/'],
+    ['https://customer.example.com?step=done', 'https://customer.example.com/?step=done'],
+    ['HTTPS://Customer.Example.com:443/kyc/done', 'https://customer.example.com/kyc/done'],
+    ['myapp://kyc/done', 'myapp://kyc/done'],
+  ])('completes when response_url %s is reported as %s', (responseUrl, url) => {
+    expect(resolveNavigation({ url, isTopFrame: true }, { formOrigin: FORM_ORIGIN, responseUrl })).toBe('complete');
+  });
+
+  it.each([
+    ['https://customer.example.com/kyc/done', 'https://customer.example.com/kyc/Done'],
+    ['https://customer.example.com/kyc/done', 'https://customer.example.com/kyc/done/'],
+    ['https://customer.example.com/kyc/done', 'http://customer.example.com/kyc/done'],
+    ['https://customer.example.com', 'https://customer.example.com.evil.example/'],
+    ['https://customer.example.com', 'https://customer.example.com@evil.example/'],
+  ])('does not complete when response_url %s is not the page %s', (responseUrl, url) => {
+    expect(resolveNavigation({ url, isTopFrame: true }, { formOrigin: FORM_ORIGIN, responseUrl })).toBe('external');
+  });
+
   it('sends other off-origin top-frame navigations out of the WebView', () => {
     expect(topFrame('https://evil.example/capture')).toBe('external');
     expect(topFrame('https://forms.kycaid.com.evil.example/')).toBe('external');

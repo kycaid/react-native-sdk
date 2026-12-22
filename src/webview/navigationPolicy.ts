@@ -42,6 +42,22 @@ export const getOrigin = (url: string): string => {
     : `${scheme}://${host}`;
 };
 
+const normalizeUrl = (url: string): string => {
+  const origin = getOrigin(url);
+
+  if (!origin) {
+    return url;
+  }
+
+  const rest = url.slice((URL_PATTERN.exec(url) as RegExpExecArray)[0].length);
+
+  return `${origin}${rest.startsWith('/') ? '' : '/'}${rest}`;
+};
+
+// The WebView reports URLs normalised: https://example.com comes back as https://example.com/
+export const isSameUrl = (first?: string, second?: string): boolean =>
+  !!first && !!second && normalizeUrl(first) === normalizeUrl(second);
+
 export const resolveNavigation = (
   { url, isTopFrame }: NavigationRequest,
   { formOrigin, responseUrl }: NavigationPolicyOptions,
@@ -50,7 +66,7 @@ export const resolveNavigation = (
     return 'allow';
   }
 
-  if (responseUrl && url === responseUrl) {
+  if (isSameUrl(url, responseUrl)) {
     return 'complete';
   }
 

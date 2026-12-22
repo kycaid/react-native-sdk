@@ -4,7 +4,7 @@ import { WebView } from 'react-native-webview';
 import { Provider, useDispatch, useSelector } from 'react-redux';
 import { Dispatch } from 'redux';
 import { store } from './store/store';
-import { getOrigin, NavigationRequest, resolveNavigation } from './webview/navigationPolicy';
+import { getOrigin, isSameUrl, NavigationRequest, resolveNavigation } from './webview/navigationPolicy';
 import {
   FormsAction,
   generateForm,
@@ -76,7 +76,7 @@ const KYCaidComponent: FC<Props> = ({
   }
 
   const onNavigationStateChange = (event: any) => {
-    if (event?.url === config.response_url) {
+    if (isSameUrl(event?.url, config.response_url)) {
       requestVerification();
     }
   }

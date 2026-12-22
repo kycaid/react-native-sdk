@@ -87,6 +87,10 @@ function App({ formToken, formId, applicantId }) {
 
 The SDK sends the `form_token` in the `form-token` header. It never sends an unauthenticated request: without a `form_token` it logs a `KycaidConfigError` and does not call the API.
 
+### Camera and microphone on Android
+
+On Android, `react-native-webview` grants the camera and microphone to the page in the WebView without checking its origin, once your app holds the permission. The SDK keeps the WebView on the KYCAID form and sends other sites to the system browser, but `react-native-webview` lets a page load if the app does not answer this check within 250 ms.
+
 ## Reference
 ### Props
 
@@ -113,7 +117,7 @@ The form unique identificator (can be taken in customer dashboard).
 `response_url`
 *string*
 
-When the form navigates to this URL, the SDK fetches the verification and calls `verificationCallback`.
+When the form navigates to this URL, the SDK fetches the verification and calls `verificationCallback`. The page itself is loaded only if the verification could not be fetched. Without `response_url` the callback is not called, and a redirect from the form to another origin opens in the system browser.
 
 `language`
 *string*

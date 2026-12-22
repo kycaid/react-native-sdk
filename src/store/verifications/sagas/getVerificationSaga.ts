@@ -11,13 +11,14 @@ import {
 
 const VERIFICATION_REQUEST_ATTEMPTS = 3;
 const VERIFICATION_REQUEST_DELAY_MS = 500;
+const VERIFICATION_REQUEST_TIMEOUT_MS = 15000;
 
 export const getRequest = (payload: GetVerificationPayload) => {
   const requestConfig = apiConfig(payload);
 
   return axios.get(
     `${payload.api_url || 'https://api.kycaid.com'}/verifications/${payload.verification_id}`,
-    requestConfig,
+    { ...requestConfig, timeout: VERIFICATION_REQUEST_TIMEOUT_MS },
   );
 };
 

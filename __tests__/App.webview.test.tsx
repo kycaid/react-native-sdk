@@ -39,7 +39,7 @@ const renderSdk = async (verificationCallback = jest.fn(), credentials: object =
   await act(async () => {
     renderer = TestRenderer.create(
       <KYCAID
-        config={{ ...credentials, form_id: FORM_ID, response_url: RESPONSE_URL }}
+        config={{ form_id: FORM_ID, response_url: RESPONSE_URL, ...credentials }}
         verificationCallback={verificationCallback}
       />,
     );
@@ -157,6 +157,20 @@ describe('KYCAID WebView navigation and media policy', () => {
     expect(verificationCallback).toHaveBeenCalled();
   });
 
+  it('fetches the verification when the WebView adds a slash to a response_url without a path', async () => {
+    const verificationCallback = await renderSdk(jest.fn(), {
+      api_token: API_TOKEN,
+      response_url: 'https://customer.example.com',
+    });
+
+    await act(async () => {
+      lastProps().onNavigationStateChange({ url: 'https://customer.example.com/' });
+    });
+
+    expect(verificationRequests()).toHaveLength(1);
+    expect(verificationCallback).toHaveBeenCalled();
+  });
+
   it('fetches the verification with the form_token when the SDK was opened with one', async () => {
     const verificationCallback = await renderSdk(jest.fn(), { form_token: FORM_TOKEN, applicant_id: APPLICANT_ID });
 
@@ -165,7 +179,7 @@ describe('KYCAID WebView navigation and media policy', () => {
     });
 
     expect(verificationRequests()).toHaveLength(1);
-    expect(verificationRequests()[0][1]).toEqual({ headers: { 'form-token': FORM_TOKEN } });
+    expect(verificationRequests()[0][1]).toMatchObject({ headers: { 'form-token': FORM_TOKEN } });
     expect(verificationCallback).toHaveBeenCalled();
   });
 
