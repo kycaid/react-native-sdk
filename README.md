@@ -17,11 +17,11 @@ On iOS, run `cd ios && pod install` afterwards.
 
 ### Upgrading from 1.x
 
-SDK 2.0.0 uses the upstream `react-native-webview` instead of the `@kycaid/react-native-webview` fork. Remove the fork, because both packages contain the same native module, and rebuild the app:
+SDK 2.0.0 uses the upstream `react-native-webview` instead of the `@kycaid/react-native-webview` fork. Install the new packages first, then remove the fork, because both WebView packages contain the same native module, and rebuild the app:
 
 ```bash
-$ npm uninstall @kycaid/react-native-webview
 $ npm install @kycaid/react-native-sdk@^2.0.0 react-native-webview@^14.0.1
+$ npm uninstall @kycaid/react-native-webview
 ```
 
 If your app already uses `react-native-webview` for its own screens, it must be version 14.0.1 or newer within 14.x. The props of the `KYCAID` component did not change. Apps on React Native older than 0.71 stay on SDK 1.x.

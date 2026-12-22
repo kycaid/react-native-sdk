@@ -3,7 +3,7 @@ import { Linking } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { Provider, useDispatch, useSelector } from 'react-redux';
 import { Dispatch } from 'redux';
-import { store } from './store/store';
+import { configureStore } from './store/store';
 import { getOrigin, isSameUrl, NavigationRequest, resolveNavigation } from './webview/navigationPolicy';
 import {
   FormsAction,
@@ -129,8 +129,13 @@ const KYCaidComponent: FC<Props> = ({
   );
 }
 
-export const KYCAID: FC<Props> = (props): ReactElement => (
-  <Provider store={store}>
-    <KYCaidComponent {...props} />
-  </Provider>
-);
+export const KYCAID: FC<Props> = (props): ReactElement => {
+  // A store per screen: a shared one shows the next screen the previous form and its result.
+  const [store] = useState(configureStore);
+
+  return (
+    <Provider store={store}>
+      <KYCaidComponent {...props} />
+    </Provider>
+  );
+};

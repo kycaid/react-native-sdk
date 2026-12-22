@@ -248,4 +248,37 @@ describe('KYCAID WebView navigation and media policy', () => {
     expect(openURL).not.toHaveBeenCalled();
     expect(verificationCallback).not.toHaveBeenCalled();
   });
+
+  it('does not load the previous form or report its result when the SDK is opened again', async () => {
+    const firstCallback = await renderSdk();
+    await act(async () => {
+      navigate(RESPONSE_URL, true);
+    });
+    expect(firstCallback).toHaveBeenCalledTimes(1);
+    act(() => renderer?.unmount());
+
+    webviewProps.length = 0;
+    mockedAxios.post.mockRejectedValue(new Error('Request failed with status code 403'));
+    const secondCallback = await renderSdk();
+
+    expect(webviewProps.map(({ source }) => source.uri).filter(Boolean)).toEqual([]);
+    expect(secondCallback).not.toHaveBeenCalled();
+  });
+
+  it('does not report a verification requested by a closed screen to the next one', async () => {
+    let respond: (value: object) => void = () => undefined;
+    mockedAxios.get.mockImplementation(() => new Promise((resolve) => { respond = resolve; }));
+    await renderSdk();
+    await act(async () => {
+      navigate(RESPONSE_URL, true);
+    });
+    act(() => renderer?.unmount());
+
+    const secondCallback = await renderSdk();
+    await act(async () => {
+      respond({ data: { verification_id: VERIFICATION_ID, status: 'completed', verified: true, verifications: {} } });
+    });
+
+    expect(secondCallback).not.toHaveBeenCalled();
+  });
 });
