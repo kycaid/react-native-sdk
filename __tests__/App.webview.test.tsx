@@ -249,6 +249,43 @@ describe('KYCAID WebView navigation and media policy', () => {
     expect(verificationCallback).not.toHaveBeenCalled();
   });
 
+  it.each(['myapp://done', 'myapp:/done', 'myapp:///done'])(
+    'opens the deep link %s through the system when every verification request failed',
+    async (responseUrl) => {
+      mockedAxios.get.mockImplementation(() => Promise.reject(new Error('Network Error')));
+      const verificationCallback = await renderSdk(jest.fn(), { api_token: API_TOKEN, response_url: responseUrl });
+
+      await act(async () => {
+        expect(navigate(responseUrl, true)).toBe(false);
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+      });
+
+      expect(verificationRequests()).toHaveLength(3);
+      expect(openURL.mock.calls).toEqual([[responseUrl]]);
+
+      await act(async () => {
+        expect(navigate(responseUrl, true)).toBe(false);
+        await new Promise((resolve) => setTimeout(resolve, 1200));
+      });
+
+      expect(verificationRequests()).toHaveLength(6);
+      expect(openURL.mock.calls).toEqual([[responseUrl], [responseUrl]]);
+      expect(webviewProps.map(({ source }) => source.uri)).not.toContain(responseUrl);
+      expect(verificationCallback).not.toHaveBeenCalled();
+    },
+  );
+
+  it('reports a deep link response_url through the callback without opening it', async () => {
+    const verificationCallback = await renderSdk(jest.fn(), { api_token: API_TOKEN, response_url: 'myapp://done' });
+
+    await act(async () => {
+      expect(navigate('myapp://done', true)).toBe(false);
+    });
+
+    expect(verificationCallback).toHaveBeenCalledTimes(1);
+    expect(openURL).not.toHaveBeenCalled();
+  });
+
   it('does not load the previous form or report its result when the SDK is opened again', async () => {
     const firstCallback = await renderSdk();
     await act(async () => {

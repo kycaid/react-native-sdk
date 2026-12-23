@@ -42,6 +42,8 @@ const KYCaidComponent: FC<Props> = ({
   const verificationError = useSelector(selectGetVerificationError);
   const requestedVerificationRef = useRef<string | undefined>(undefined);
   const [verificationFailed, setVerificationFailed] = useState(false);
+  // An app deep link has no origin. The WebView cannot load one, and iOS throws on a link without a host.
+  const responsePageUrl = getOrigin(config.response_url || '') ? config.response_url : undefined;
 
   useEffect(() => {
     dispatch(generateForm(config));
@@ -58,6 +60,10 @@ const KYCaidComponent: FC<Props> = ({
     if (verificationError && requestedVerificationRef.current) {
       requestedVerificationRef.current = undefined;
       setVerificationFailed(true);
+
+      if (config.response_url && !responsePageUrl) {
+        Linking.openURL(config.response_url).catch(() => undefined);
+      }
     }
   }, [verificationError]);
 
@@ -93,7 +99,7 @@ const KYCaidComponent: FC<Props> = ({
       requestVerification();
 
       // The form shows only its loader after the redirect, so let the response page through.
-      return verificationFailed;
+      return verificationFailed && !!responsePageUrl;
     } else if (decision === 'external') {
       Linking.openURL(request.url).catch(() => undefined);
     }
@@ -103,7 +109,7 @@ const KYCaidComponent: FC<Props> = ({
 
   const formUrl = generatedForm?.form_url ? `${generatedForm?.form_url}?reactNative=1${config.language ? `&lang=${config.language}` : ''}` : '';
 
-  const sourceUrl = verificationFailed && config.response_url ? config.response_url : formUrl;
+  const sourceUrl = verificationFailed && responsePageUrl ? responsePageUrl : formUrl;
 
   return (
     <WebView

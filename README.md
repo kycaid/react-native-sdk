@@ -117,7 +117,7 @@ The form unique identificator (can be taken in customer dashboard).
 `response_url`
 *string*
 
-When the form navigates to this URL, the SDK fetches the verification and calls `verificationCallback`. The page itself is loaded only if the verification could not be fetched. Without `response_url` the callback is not called, and a redirect from the form to another origin opens in the system browser.
+When the form navigates to this URL, the SDK fetches the verification and calls `verificationCallback`. The page itself is loaded only if the verification could not be fetched; an app deep link (`myapp://done`) is then opened through the system instead. Without `response_url` the callback is not called, and a redirect from the form to another origin opens in the system browser.
 
 `language`
 *string*
