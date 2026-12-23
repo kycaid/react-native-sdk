@@ -65,3 +65,11 @@ Pods/
 # lib
 lib/
 
+
+# Example app
+.bundle/
+example/vendor/
+.cxx/
+.kotlin/
+.xcode.env.local
+.metro-health-check*

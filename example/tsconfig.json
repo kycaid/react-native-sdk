@@ -1,0 +1,14 @@
+{
+  "extends": "@react-native/typescript-config/tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "lib": ["dom", "es2019"],
+    "paths": {
+      "@kycaid/react-native-sdk": ["../src/index"],
+      "react": ["./node_modules/@types/react"],
+      "react-native": ["./node_modules/react-native"],
+      "react-native-webview": ["./node_modules/react-native-webview"]
+    }
+  },
+  "include": ["App.tsx"]
+}

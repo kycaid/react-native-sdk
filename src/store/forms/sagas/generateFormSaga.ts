@@ -31,7 +31,7 @@ export function* generateFormSaga(action: GenerateFormFetch) {
     const { data } = yield call(() => postRequest(action.payload));
 
     yield put(generateFormData(data));
-  } catch (error) {
+  } catch (error: any) {
     if (error instanceof KycaidConfigError) {
       console.error(error.message);
     } else {

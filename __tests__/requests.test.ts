@@ -66,6 +66,12 @@ describe('SDK request authentication', () => {
       expect(headersOf(mockedAxios.get.mock.calls[0])).toEqual({ 'form-token': FORM_TOKEN });
     });
 
+    it('limits each attempt in time, so a hung request fails and is retried', async () => {
+      await getRequest({ verification_id: VERIFICATION_ID, form_token: FORM_TOKEN });
+
+      expect(mockedAxios.get.mock.calls[0][1]).toMatchObject({ timeout: 15000 });
+    });
+
     it('keeps the api_token flow when form_token is not set', async () => {
       await getRequest({ verification_id: VERIFICATION_ID, api_token: API_TOKEN });
 

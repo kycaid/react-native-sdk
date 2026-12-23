@@ -3,13 +3,28 @@ A React Native component that allows you to quickly integrate the KYCAID service
 
 ![Example of usage KYCAID component](./example/screenshot.png "Screenshot")
 
-## Installation   
+## Installation
 
-Install the SDK **together with** `@kycaid/react-native-webview`, which the SDK renders the verification form in. The WebView has native code, and React Native autolinking links only the packages listed in your app's own `package.json`: if the WebView is installed only as a dependency of the SDK, its native module is not linked and the SDK fails at runtime with `Cannot read property 'isFileUploadSupported' of null`. On iOS, run `cd ios && pod install` afterwards. On Android, `@kycaid/react-native-webview` 22.6.3 or newer is required for apps with `compileSdkVersion` 33 or newer and for apps on the New Architecture (the default since React Native 0.76); it needs React Native 0.65 or newer.
+Requirements: React Native 0.71 or newer, React 18 or newer, Android API level 24 or newer.
+
+Install the SDK **together with** [`react-native-webview`](https://github.com/react-native-webview/react-native-webview) 14, which the SDK renders the verification form in. It is a peer dependency: the WebView has native code, and React Native autolinking links only the packages listed in your app's own `package.json`.
 
 ```bash
-$ npm install @kycaid/react-native-sdk @kycaid/react-native-webview
+$ npm install @kycaid/react-native-sdk react-native-webview@^14.0.1
 ```
+
+On iOS, run `cd ios && pod install` afterwards.
+
+### Upgrading from 1.x
+
+SDK 2.0.0 uses the upstream `react-native-webview` instead of the `@kycaid/react-native-webview` fork. Install the new packages first, then remove the fork, because both WebView packages contain the same native module, and rebuild the app:
+
+```bash
+$ npm install @kycaid/react-native-sdk@^2.0.0 react-native-webview@^14.0.1
+$ npm uninstall @kycaid/react-native-webview
+```
+
+If your app already uses `react-native-webview` for its own screens, it must be version 14.0.1 or newer within 14.x. The props of the `KYCAID` component did not change. Apps on React Native older than 0.71 stay on SDK 1.x.
 
 ## Security: never put your `api_token` in the app
 
@@ -72,6 +87,10 @@ function App({ formToken, formId, applicantId }) {
 
 The SDK sends the `form_token` in the `form-token` header. It never sends an unauthenticated request: without a `form_token` it logs a `KycaidConfigError` and does not call the API.
 
+### Camera and microphone on Android
+
+On Android, `react-native-webview` grants the camera and microphone to the page in the WebView without checking its origin, once your app holds the permission. The SDK keeps the WebView on the KYCAID form and sends other sites to the system browser, but `react-native-webview` lets a page load if the app does not answer this check within 250 ms.
+
 ## Reference
 ### Props
 
@@ -98,7 +117,7 @@ The form unique identificator (can be taken in customer dashboard).
 `response_url`
 *string*
 
-When the form navigates to this URL, the SDK fetches the verification and calls `verificationCallback`.
+When the form navigates to this URL, the SDK fetches the verification and calls `verificationCallback`. The page itself is loaded only if the verification could not be fetched; an app deep link (`myapp://done`) is then opened through the system instead. Without `response_url` the callback is not called, and a redirect from the form to another origin opens in the system browser.
 
 `language`
 *string*
@@ -109,6 +128,18 @@ Form language code.
 *function*
 
 The callback which triggered when the form was completed by the applicant.
+
+## Example app
+
+The app in `example/` runs the SDK from the sources in this repository. Put your values into `example/App.tsx`, then:
+
+```bash
+$ npm install
+$ npm --prefix example install
+$ cd example && bundle install && cd ios && bundle exec pod install && cd ../..   # iOS only
+$ npm start
+$ npm run run:ios       # or: npm run run:android
+```
 
 ## Documentation
 
