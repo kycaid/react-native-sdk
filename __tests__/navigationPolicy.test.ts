@@ -82,6 +82,22 @@ describe('resolveNavigation', () => {
     expect(resolveNavigation({ url: 'https://forms.kycaid.com/aa12cd34' }, options)).toBe('allow');
   });
 
+  it('follows a redirect of the form only while it loads and never to http', () => {
+    const loading = { ...options, formLoading: true };
+
+    expect(resolveNavigation({ url: 'https://kyc.example/1', isTopFrame: true }, loading)).toBe('allow');
+    expect(resolveNavigation({ url: 'http://kyc.example/1', isTopFrame: true }, loading)).toBe('external');
+    expect(resolveNavigation({ url: RESPONSE_URL, isTopFrame: true }, loading)).toBe('complete');
+    expect(resolveNavigation({ url: 'https://kyc.example/1' }, { formOrigin: '', formLoading: true })).toBe('external');
+  });
+
+  it('blocks app links when the platform cannot tell an iframe from the page', () => {
+    const android = { ...options, knowsFrame: false };
+
+    expect(resolveNavigation({ url: 'tel:+380000000000', isTopFrame: true }, android)).toBe('block');
+    expect(resolveNavigation({ url: 'https://evil.example/', isTopFrame: true }, android)).toBe('external');
+  });
+
   it('leaves sub-frames to the form CSP', () => {
     expect(
       resolveNavigation({ url: 'https://www.googletagmanager.com/ns.html', isTopFrame: false }, options),
