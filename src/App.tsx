@@ -112,7 +112,10 @@ const KYCaidComponent: FC<Props> = ({
   }
 
   const onShouldStartLoadWithRequest = (request: NavigationRequest): boolean => {
-    const formLoading = !formShownRef.current && !verificationFailed;
+    // iOS reports the end of the load late, when the form may already be in use: a tap is not a redirect, and
+    // a title means that a page is shown. On Android the title says nothing before the page is shown.
+    const pageInUse = request.navigationType === 'click' || (Platform.OS !== 'android' && !!request.title);
+    const formLoading = !formShownRef.current && !verificationFailed && !pageInUse;
     const decision = resolveNavigation(request, {
       formOrigin: getFormOrigin(),
       responseUrl: config.response_url,

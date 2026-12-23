@@ -3,6 +3,8 @@ export type NavigationDecision = 'allow' | 'complete' | 'external' | 'block';
 export interface NavigationRequest {
   url: string;
   isTopFrame?: boolean;
+  title?: string;
+  navigationType?: string;
 }
 
 export interface NavigationPolicyOptions {

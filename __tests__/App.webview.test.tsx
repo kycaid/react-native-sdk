@@ -48,7 +48,7 @@ const renderSdk = async (verificationCallback = jest.fn(), credentials: object =
   return verificationCallback;
 };
 
-const navigate = (url: string, isTopFrame?: boolean): boolean => lastProps().onShouldStartLoadWithRequest({
+const navigate = (url: string, isTopFrame?: boolean, event: object = {}): boolean => lastProps().onShouldStartLoadWithRequest({
   url,
   isTopFrame,
   loading: true,
@@ -58,6 +58,7 @@ const navigate = (url: string, isTopFrame?: boolean): boolean => lastProps().onS
   lockIdentifier: 1,
   navigationType: 'other',
   mainDocumentURL: url,
+  ...event,
 });
 
 const finishLoad = (url = `${FORM_URL}?reactNative=1`) => lastProps().onLoadEnd?.({ nativeEvent: { url } });
@@ -160,6 +161,29 @@ describe('KYCAID WebView navigation and media policy', () => {
       commitLoad();
 
       expect(navigate(MOVED_URL, true)).toBe(true);
+    });
+
+    it.each([
+      ['a link tapped', { navigationType: 'click', title: 'Verification' }],
+      ['a link tapped on a page without a title', { navigationType: 'click' }],
+      ['a window opened by a button', { title: 'Verification' }],
+    ])('sends %s to the system on iOS before the visible form has finished loading', async (_name, event) => {
+      Platform.OS = 'ios';
+      await renderSdk();
+      expect(navigate(`${FORM_URL}?reactNative=1`, true)).toBe(true);
+      commitLoad();
+
+      expect(navigate('https://policy.example/privacy', true, event)).toBe(false);
+      expect(openURL.mock.calls).toEqual([['https://policy.example/privacy']]);
+
+      expect(navigate(`${FORM_URL}/documents`, true, { title: 'Verification' })).toBe(true);
+    });
+
+    it('follows the redirect on Android whatever title the WebView reports', async () => {
+      Platform.OS = 'android';
+      await renderSdk();
+
+      expect(navigate(MOVED_URL, true, { title: 'forms.kycaid.com' })).toBe(true);
     });
 
     it('ignores the blank page shown while the form is being created', async () => {
