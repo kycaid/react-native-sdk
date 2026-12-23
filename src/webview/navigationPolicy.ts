@@ -3,11 +3,17 @@ export type NavigationDecision = 'allow' | 'complete' | 'external' | 'block';
 export interface NavigationRequest {
   url: string;
   isTopFrame?: boolean;
+  title?: string;
+  navigationType?: string;
 }
 
 export interface NavigationPolicyOptions {
   formOrigin: string;
   responseUrl?: string;
+  // The form page is not shown yet, so an off-origin navigation is a redirect of form_url itself.
+  formLoading?: boolean;
+  // False when the platform reports an iframe navigation as one of the page (Android).
+  knowsFrame?: boolean;
 }
 
 const URL_PATTERN = /^([a-z][a-z0-9+.-]*):(?:\/\/([^/?#\\]*))?/i;
@@ -58,9 +64,13 @@ const normalizeUrl = (url: string): string => {
 export const isSameUrl = (first?: string, second?: string): boolean =>
   !!first && !!second && normalizeUrl(first) === normalizeUrl(second);
 
+// The form may move to another host, but not from https to http.
+export const canFollowRedirect = (formOrigin: string, origin: string): boolean =>
+  !!formOrigin && !!origin && (getScheme(origin) === 'https' || getScheme(formOrigin) === 'http');
+
 export const resolveNavigation = (
   { url, isTopFrame }: NavigationRequest,
-  { formOrigin, responseUrl }: NavigationPolicyOptions,
+  { formOrigin, responseUrl, formLoading = false, knowsFrame = true }: NavigationPolicyOptions,
 ): NavigationDecision => {
   if (isTopFrame === false) {
     return 'allow';
@@ -80,13 +90,18 @@ export const resolveNavigation = (
     return 'allow';
   }
 
+  if (formLoading && canFollowRedirect(formOrigin, origin)) {
+    return 'allow';
+  }
+
   if (origin) {
     return 'external';
   }
 
   const scheme = getScheme(url);
 
-  return !scheme || BLOCKED_SCHEMES.includes(scheme) || WEB_SCHEMES.includes(scheme)
+  // An app link may come from an iframe nobody tapped, so it must not leave the SDK by itself.
+  return !knowsFrame || !scheme || BLOCKED_SCHEMES.includes(scheme) || WEB_SCHEMES.includes(scheme)
     ? 'block'
     : 'external';
 };

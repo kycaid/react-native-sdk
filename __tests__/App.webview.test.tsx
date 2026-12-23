@@ -1,6 +1,6 @@
 import React from 'react';
 import axios from 'axios';
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import TestRenderer, { act, ReactTestRenderer } from 'react-test-renderer';
 
 jest.mock('axios');
@@ -48,7 +48,7 @@ const renderSdk = async (verificationCallback = jest.fn(), credentials: object =
   return verificationCallback;
 };
 
-const navigate = (url: string, isTopFrame?: boolean): boolean => lastProps().onShouldStartLoadWithRequest({
+const navigate = (url: string, isTopFrame?: boolean, event: object = {}): boolean => lastProps().onShouldStartLoadWithRequest({
   url,
   isTopFrame,
   loading: true,
@@ -58,9 +58,14 @@ const navigate = (url: string, isTopFrame?: boolean): boolean => lastProps().onS
   lockIdentifier: 1,
   navigationType: 'other',
   mainDocumentURL: url,
+  ...event,
 });
 
+const finishLoad = (url = `${FORM_URL}?reactNative=1`) => lastProps().onLoadEnd?.({ nativeEvent: { url } });
+const commitLoad = (url = `${FORM_URL}?reactNative=1`) => lastProps().onLoadStart?.({ nativeEvent: { url } });
+
 describe('KYCAID WebView navigation and media policy', () => {
+  const platform = Platform.OS;
   let openURL: jest.SpyInstance;
 
   beforeEach(() => {
@@ -80,6 +85,7 @@ describe('KYCAID WebView navigation and media policy', () => {
     act(() => renderer?.unmount());
     renderer = undefined;
     openURL.mockRestore();
+    Platform.OS = platform;
   });
 
   it('asks the WebView to limit media capture to the host it shows', async () => {
@@ -112,11 +118,130 @@ describe('KYCAID WebView navigation and media policy', () => {
 
   it('keeps an off-origin navigation out of the WebView and hands it to the system', async () => {
     await renderSdk();
+    finishLoad();
 
     expect(navigate('https://evil.example/capture', true)).toBe(false);
     expect(navigate('https://forms.kycaid.com@evil.example/')).toBe(false);
     expect(openURL).toHaveBeenNthCalledWith(1, 'https://evil.example/capture');
     expect(openURL).toHaveBeenNthCalledWith(2, 'https://forms.kycaid.com@evil.example/');
+  });
+
+  describe('when the form host redirects before the form loads', () => {
+    const MOVED_URL = 'https://kyc.customer.example/form/1';
+
+    it.each(['ios', 'android'] as const)('follows the redirect inside the WebView on %s', async (os) => {
+      Platform.OS = os;
+      await renderSdk();
+
+      expect(navigate('https://hop.customer.example/form', true)).toBe(true);
+      expect(navigate(MOVED_URL, true)).toBe(true);
+      commitLoad(MOVED_URL);
+      finishLoad(MOVED_URL);
+
+      expect(navigate('https://kyc.customer.example/form/2', true)).toBe(true);
+      expect(openURL).not.toHaveBeenCalled();
+
+      expect(navigate('https://hop.customer.example/form', true)).toBe(false);
+      expect(navigate('https://evil.example/', true)).toBe(false);
+      expect(openURL.mock.calls).toEqual([['https://hop.customer.example/form'], ['https://evil.example/']]);
+    });
+
+    it('stops following redirects on Android as soon as the page is shown', async () => {
+      Platform.OS = 'android';
+      await renderSdk();
+      commitLoad();
+
+      expect(navigate('https://evil.example/', true)).toBe(false);
+      expect(openURL).toHaveBeenCalledWith('https://evil.example/');
+    });
+
+    it('keeps following on iOS while load start events come for each redirect', async () => {
+      Platform.OS = 'ios';
+      await renderSdk();
+      commitLoad();
+
+      expect(navigate(MOVED_URL, true)).toBe(true);
+    });
+
+    it.each([
+      ['a link tapped', { navigationType: 'click', title: 'Verification' }],
+      ['a link tapped on a page without a title', { navigationType: 'click' }],
+      ['a window opened by a button', { title: 'Verification' }],
+    ])('sends %s to the system on iOS before the visible form has finished loading', async (_name, event) => {
+      Platform.OS = 'ios';
+      await renderSdk();
+      expect(navigate(`${FORM_URL}?reactNative=1`, true)).toBe(true);
+      commitLoad();
+
+      expect(navigate('https://policy.example/privacy', true, event)).toBe(false);
+      expect(openURL.mock.calls).toEqual([['https://policy.example/privacy']]);
+
+      expect(navigate(`${FORM_URL}/documents`, true, { title: 'Verification' })).toBe(true);
+    });
+
+    it('follows the redirect on Android whatever title the WebView reports', async () => {
+      Platform.OS = 'android';
+      await renderSdk();
+
+      expect(navigate(MOVED_URL, true, { title: 'forms.kycaid.com' })).toBe(true);
+    });
+
+    it('ignores the blank page shown while the form is being created', async () => {
+      await renderSdk();
+      finishLoad('about:blank');
+      finishLoad('');
+
+      expect(navigate(MOVED_URL, true)).toBe(true);
+    });
+
+    it('does not follow a redirect from https to http', async () => {
+      await renderSdk();
+
+      expect(navigate('http://kyc.customer.example/form/1', true)).toBe(false);
+    });
+
+    it('still completes on response_url', async () => {
+      const verificationCallback = await renderSdk();
+
+      await act(async () => {
+        expect(navigate(RESPONSE_URL, true)).toBe(false);
+      });
+
+      expect(verificationCallback).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it.each(['tel:+380000000000', 'intent://scan/#Intent;scheme=zxing;end', 'market://details?id=app'])(
+    'does not open %s on Android, where an iframe looks like the page itself',
+    async (url) => {
+      Platform.OS = 'android';
+      await renderSdk();
+      commitLoad();
+
+      expect(navigate(url, true)).toBe(false);
+      expect(openURL).not.toHaveBeenCalled();
+    },
+  );
+
+  it('completes on a deep link response_url on Android', async () => {
+    Platform.OS = 'android';
+    const verificationCallback = await renderSdk(jest.fn(), { api_token: API_TOKEN, response_url: 'myapp://done' });
+    commitLoad();
+
+    await act(async () => {
+      expect(navigate('myapp://done', true)).toBe(false);
+    });
+
+    expect(verificationCallback).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens an app link of the page through the system on iOS', async () => {
+    Platform.OS = 'ios';
+    await renderSdk();
+    finishLoad();
+
+    expect(navigate('tel:+380000000000', true)).toBe(false);
+    expect(openURL).toHaveBeenCalledWith('tel:+380000000000');
   });
 
   it('blocks script and data navigations without opening them', async () => {

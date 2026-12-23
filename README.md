@@ -89,7 +89,11 @@ The SDK sends the `form_token` in the `form-token` header. It never sends an una
 
 ### Camera and microphone on Android
 
-On Android, `react-native-webview` grants the camera and microphone to the page in the WebView without checking its origin, once your app holds the permission. The SDK keeps the WebView on the KYCAID form and sends other sites to the system browser, but `react-native-webview` lets a page load if the app does not answer this check within 250 ms.
+On Android, `react-native-webview` grants the camera and microphone to the page in the WebView without checking its origin, once your app holds the permission. The SDK keeps the WebView on the host that shows the KYCAID form and sends other sites to the system browser, but `react-native-webview` lets a page load if the app does not answer this check within 250 ms.
+
+### Links to other apps on Android
+
+On Android, `react-native-webview` does not tell an iframe from the page, so the SDK does not open `tel:`, `mailto:`, `intent:` and other app links that load in the form's own window: an iframe could open an app without a tap. Links that the form opens in a new window, such as the identity provider buttons, still open in the system.
 
 ## Reference
 ### Props

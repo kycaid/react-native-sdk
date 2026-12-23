@@ -1,10 +1,10 @@
 import React, { FC, ReactElement, useEffect, useRef, useState } from 'react';
-import { Linking } from 'react-native';
+import { Linking, Platform } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { Provider, useDispatch, useSelector } from 'react-redux';
 import { Dispatch } from 'redux';
 import { configureStore } from './store/store';
-import { getOrigin, isSameUrl, NavigationRequest, resolveNavigation } from './webview/navigationPolicy';
+import { canFollowRedirect, getOrigin, isSameUrl, NavigationRequest, resolveNavigation } from './webview/navigationPolicy';
 import {
   FormsAction,
   generateForm,
@@ -41,6 +41,8 @@ const KYCaidComponent: FC<Props> = ({
   const verificationData = useSelector(selectGetVerificationData);
   const verificationError = useSelector(selectGetVerificationError);
   const requestedVerificationRef = useRef<string | undefined>(undefined);
+  const redirectedOriginRef = useRef('');
+  const formShownRef = useRef(false);
   const [verificationFailed, setVerificationFailed] = useState(false);
   // An app deep link has no origin. The WebView cannot load one, and iOS throws on a link without a host.
   const responsePageUrl = getOrigin(config.response_url || '') ? config.response_url : undefined;
@@ -87,12 +89,38 @@ const KYCaidComponent: FC<Props> = ({
     }
   }
 
-  const formOrigin = getOrigin(generatedForm?.form_url || '');
+  // form_url may redirect to another host. The WebView stays on the host the form was first shown on.
+  const getFormOrigin = () => redirectedOriginRef.current || getOrigin(generatedForm?.form_url || '');
+
+  const followRedirect = (url: string) => {
+    const origin = getOrigin(url);
+
+    if (canFollowRedirect(getFormOrigin(), origin)) {
+      redirectedOriginRef.current = origin;
+    }
+  }
+
+  const onFormShown = (event: any) => {
+    const url = event?.nativeEvent?.url;
+
+    if (formShownRef.current || verificationFailed || !getFormOrigin() || !getOrigin(url) || isSameUrl(url, config.response_url)) {
+      return;
+    }
+
+    followRedirect(url);
+    formShownRef.current = true;
+  }
 
   const onShouldStartLoadWithRequest = (request: NavigationRequest): boolean => {
+    // iOS reports the end of the load late, when the form may already be in use: a tap is not a redirect, and
+    // a title means that a page is shown. On Android the title says nothing before the page is shown.
+    const pageInUse = request.navigationType === 'click' || (Platform.OS !== 'android' && !!request.title);
+    const formLoading = !formShownRef.current && !verificationFailed && !pageInUse;
     const decision = resolveNavigation(request, {
-      formOrigin,
+      formOrigin: getFormOrigin(),
       responseUrl: config.response_url,
+      formLoading,
+      knowsFrame: Platform.OS !== 'android',
     });
 
     if (decision === 'complete') {
@@ -102,6 +130,10 @@ const KYCaidComponent: FC<Props> = ({
       return verificationFailed && !!responsePageUrl;
     } else if (decision === 'external') {
       Linking.openURL(request.url).catch(() => undefined);
+    }
+
+    if (decision === 'allow' && formLoading && request.isTopFrame !== false) {
+      followRedirect(request.url);
     }
 
     return decision === 'allow';
@@ -131,6 +163,9 @@ const KYCaidComponent: FC<Props> = ({
       }}
       onShouldStartLoadWithRequest={onShouldStartLoadWithRequest}
       onNavigationStateChange={onNavigationStateChange}
+      // Android starts a load when the page is shown, iOS on every redirect before that.
+      onLoadStart={Platform.OS === 'android' ? onFormShown : undefined}
+      onLoadEnd={onFormShown}
     />
   );
 }
