@@ -630,6 +630,31 @@ describe('KYCAID WebView navigation and media policy', () => {
         expect(openURL).toHaveBeenCalledWith('https://bank.example.com/login');
       });
 
+    it('opens a page of another host in the browser when the new attempt is shown but not reported yet', async () => {
+      await renderSdk();
+      act(() => finishLoad());
+      const event = { title: 'Verification' };
+
+      expect(navigateInAct(NEXT_FORM_URL, true, event)).toBe(false);
+      expect(navigateInAct('https://bank.example.com/login', true, event)).toBe(false);
+      expect(openURL).toHaveBeenCalledWith('https://bank.example.com/login');
+      await open(RESPONSE_URL, true);
+      expect(formTokens()).toEqual([NEXT_FORM_TOKEN, NEXT_FORM_TOKEN]);
+    });
+
+    it('keeps the language when an old form URL goes through several newer attempts on Android', async () => {
+      Platform.OS = 'android';
+      await renderSdk(jest.fn(), { language: 'uk' });
+      const middleUrl = `https://forms.kycaid.com/${'ef'.repeat(18)}`;
+
+      await open(middleUrl);
+      // Android reports the end of the load for a URL that the SDK has stopped.
+      act(() => finishLoad(middleUrl));
+      await open(NEXT_FORM_URL);
+
+      expect(lastProps().source.uri).toBe(`${NEXT_FORM_URL}?reactNative=1&lang=uk`);
+    });
+
     it('takes a response_url that looks like a form URL for response_url', async () => {
       const verificationCallback = await renderSdk(jest.fn(), { response_url: `https://customer.example.com/${NEXT_FORM_TOKEN}` });
       await open(`https://customer.example.com/${NEXT_FORM_TOKEN}`, true);
@@ -756,6 +781,15 @@ describe('KYCAID WebView navigation and media policy', () => {
     expect(new Set(webviewProps.map(({ source }) => source.uri))).toEqual(new Set([`${FORM_URL}?reactNative=1&lang=uk`]));
     expect(mockedAxios.post).not.toHaveBeenCalled();
     expect(mockedAxios.get).not.toHaveBeenCalled();
+  });
+
+  it('opens the form in the language that the app passes later', async () => {
+    await renderSdk();
+    await act(async () => {
+      renderer?.update(sdk({ language: 'uk' }));
+    });
+
+    expect(lastProps().source.uri).toBe(`${FORM_URL}?reactNative=1&lang=uk`);
   });
 
   it('keeps the opened form when the app renders again with another form_url', async () => {
