@@ -1,5 +1,6 @@
 example/
 __tests__/
+android/src/test/
 */build/
 tmp/
 

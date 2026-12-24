@@ -15,28 +15,39 @@ $ npm install @kycaid/react-native-sdk react-native-webview@^14.0.1
 
 On iOS, run `cd ios && pod install` afterwards.
 
+### Upgrading from 2.x
+
+SDK 3.0.0 opens the form by `form_url` and does not accept `api_token`:
+
+1. Return `form_url` together with `form_token` from your backend, and pass both to the `KYCAID` component. `form_id` and `applicant_id` are not needed any more.
+2. Remove `api_token` from the app. With `api_token` in the config the SDK logs a `KycaidConfigError` and does not open the form. If your app has ever contained an `api_token`, rotate it in the dashboard.
+3. Rebuild the app, because the SDK has new native code. On iOS, run `cd ios && pod install` first.
+4. Declare the collection of the device ID in the stores, see [Device identifier](#device-identifier).
+
 ### Upgrading from 1.x
 
-SDK 2.0.0 uses the upstream `react-native-webview` instead of the `@kycaid/react-native-webview` fork. Install the new packages first, then remove the fork, because both WebView packages contain the same native module, and rebuild the app:
+SDK 2.0.0 and later use the upstream `react-native-webview` instead of the `@kycaid/react-native-webview` fork. Install the new packages first, then remove the fork, because both WebView packages contain the same native module, and rebuild the app:
 
 ```bash
-$ npm install @kycaid/react-native-sdk@^2.0.0 react-native-webview@^14.0.1
+$ npm install @kycaid/react-native-sdk@^3.0.0 react-native-webview@^14.0.1
 $ npm uninstall @kycaid/react-native-webview
 ```
 
-If your app already uses `react-native-webview` for its own screens, it must be version 14.0.1 or newer within 14.x. The props of the `KYCAID` component did not change. Apps on React Native older than 0.71 stay on SDK 1.x.
+If your app already uses `react-native-webview` for its own screens, it must be version 14.0.1 or newer within 14.x. Then follow [Upgrading from 2.x](#upgrading-from-2x). Apps on React Native older than 0.71 stay on SDK 1.x.
 
 ## Security: never put your `api_token` in the app
 
 Your `api_token` is a full-access credential to your KYCAID account and it does not expire. Anything shipped in a mobile app, or sent from it, can be extracted by whoever holds the app. **Never embed your `api_token` in the app or send it to the device.**
 
-The SDK authenticates with a `form_token` instead: a token scoped to one applicant and one form, which your own backend mints with the `api_token`.
+The SDK does not accept an `api_token`. It authenticates with a `form_token` instead: a token scoped to one applicant and one form, which your own backend mints with the `api_token`.
 
 1. Your backend creates (or finds) the applicant and calls [`POST /forms/{form_id}/urls`](https://docs.kycaid.com/objects/forms/retrieve-form-url) with your `api_token` and the `applicant_id` in the body.
-2. Your backend returns `form_token`, `form_id` and `applicant_id` to the app.
+2. Your backend returns `form_url` and `form_token` from the response to the app.
 3. The app passes them to the `KYCAID` component.
 
-> **Upgrading:** earlier versions of this guide asked for an `api_token` in the app. If your app has ever shipped one, switch to `form_token` and rotate that `api_token` in the dashboard — it stays valid until you do.
+Create a new form URL on your server for each start of the SDK. The SDK returns the verification of the `form_token` it was started with.
+
+> **Upgrading:** earlier versions of this guide asked for an `api_token` in the app. If your app has ever shipped one, switch to `form_url` and `form_token`, and rotate that `api_token` in the dashboard — it stays valid until you do.
 
 ## Usage
 
@@ -53,8 +64,8 @@ const response = await fetch(`https://api.kycaid.com/forms/${FORM_ID}/urls`, {
     body: JSON.stringify({ applicant_id: applicantId }),
 });
 if (!response.ok) throw new Error(`KYCAID form URL request failed: ${response.status}`);
-const { form_token } = await response.json();
-// return { form_token, form_id: FORM_ID, applicant_id: applicantId } to the app
+const { form_url, form_token } = await response.json();
+// return { form_url, form_token } to the app
 ```
 
 App:
@@ -64,7 +75,7 @@ import React from 'react';
 import { SafeAreaView } from 'react-native';
 import { KYCAID } from '@kycaid/react-native-sdk';
 
-function App({ formToken, formId, applicantId }) {
+function App({ formUrl, formToken }) {
     const handleVerificationCallback = (data) => {
         console.log(`Callback successfully received!`);
         console.log(`Verification ${data?.verification_id} has status: ${data?.status}`);
@@ -74,9 +85,8 @@ function App({ formToken, formId, applicantId }) {
         <SafeAreaView>
             <KYCAID
                 config={{
-                    form_token: formToken,
-                    form_id: formId,
-                    applicant_id: applicantId
+                    form_url: formUrl,
+                    form_token: formToken
                 }}
                 verificationCallback={handleVerificationCallback}
             />
@@ -85,7 +95,19 @@ function App({ formToken, formId, applicantId }) {
 }
 ```
 
-The SDK sends the `form_token` in the `form-token` header. It never sends an unauthenticated request: without a `form_token` it logs a `KycaidConfigError` and does not call the API.
+Render the component after you have both values. Without a valid `form_url` or without a `form_token` the SDK logs a `KycaidConfigError`, does not open the form and does not call the API. A form that is open does not change when you pass another `form_url` or `form_token`.
+
+The SDK sends the `form_token` in the `form-token` header. The form loads Cloudflare Turnstile from `https://challenges.cloudflare.com`.
+
+### Device identifier
+
+For fraud prevention, the SDK sends these headers with its API requests:
+
+- `X-Device-Fingerprint`: SHA-256 hash of the device identifier of the system (`ANDROID_ID` on Android, `identifierForVendor` on iOS). The identifier itself does not leave the device.
+- `X-Device-Id`: random ID that the SDK creates once for each installation of your app.
+- `X-Kycaid-Sdk-Version`: version of the SDK.
+
+Declare the collection of the device ID in the Google Play data safety form and in the App Store privacy details. On iOS the SDK includes a privacy manifest.
 
 ### Camera and microphone on Android
 
@@ -103,20 +125,15 @@ On Android, `react-native-webview` does not tell an iframe from the page, so the
 
 API endpoint URL.
 
+`form_url` (Required)
+*string (2048)*
+
+Value of `form_url` from the response of `POST /forms/{form_id}/urls`. The protocol must be `https`.
+
 `form_token` (Required)
 *string (36)*
 
-Form token minted by your backend with `POST /forms/{form_id}/urls`. Never pass your `api_token` to the app.
-
-`applicant_id` (Required)
-*string (36)*
-
-The applicant’s unique identificator. Must be the applicant the `form_token` was minted for.
-
-`form_id` (Required)
-*string (36)*
-
-The form unique identificator (can be taken in customer dashboard).
+Value of `form_token` from the same response. Never pass your `api_token` to the app.
 
 `response_url`
 *string*

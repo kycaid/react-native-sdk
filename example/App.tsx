@@ -34,9 +34,8 @@ function App() {
       <KYCAID
         config={{
             api_url: '<api_url>',
+            form_url: '<form_url>',
             form_token: '<form_token>',
-            applicant_id: '<applicant_id>',
-            form_id: '<form_id>',
             response_url: '<response_url>',
         }}
         verificationCallback={handleVerificationCallback}

@@ -1,6 +1,6 @@
 import React from 'react';
 import axios from 'axios';
-import { Linking, Platform } from 'react-native';
+import { Linking, NativeModules, Platform } from 'react-native';
 import TestRenderer, { act, ReactTestRenderer } from 'react-test-renderer';
 
 jest.mock('axios');
@@ -22,12 +22,15 @@ const { KYCAID } = require('../src/App');
 const mockedAxios = axios as jest.Mocked<typeof axios>;
 
 const API_TOKEN = 'ff12cd340727094ea51b5715b2fcc1c47571';
-const FORM_ID = 'aa12cd340727094ea51b5715b2fcc1c47571';
 const VERIFICATION_ID = 'cc12cd340727094ea51b5715b2fcc1c47571';
 const FORM_TOKEN = 'dd12cd340727094ea51b5715b2fcc1c47571';
-const APPLICANT_ID = 'bb12cd340727094ea51b5715b2fcc1c47571';
-const FORM_URL = `https://forms.kycaid.com/${FORM_ID}`;
+const FORM_URL = `https://forms.kycaid.com/${FORM_TOKEN}`;
 const RESPONSE_URL = 'https://customer.example.com/kyc/done';
+const VERIFICATION = { verification_id: VERIFICATION_ID, status: 'completed', verified: true, verifications: {} };
+const DEVICE = {
+  fingerprint: '436b0e173ba430be932394ddcbd3bd95eeea18b20c9c3bae207aa9506da527ff',
+  deviceId: '7b8a1a74-0727-494e-a51b-5715b2fcc1c4',
+};
 
 let renderer: ReactTestRenderer | undefined;
 
@@ -35,14 +38,30 @@ const lastProps = () => webviewProps[webviewProps.length - 1];
 const verificationRequests = () =>
   mockedAxios.get.mock.calls.filter(([url]) => String(url).includes(`/verifications/${VERIFICATION_ID}`));
 
-const renderSdk = async (verificationCallback = jest.fn(), credentials: object = { api_token: API_TOKEN }) => {
+const statusRequests = () =>
+  mockedAxios.get.mock.calls.filter(([url]) => String(url).endsWith('/forms/verification-status'));
+
+const succeed = (data: object) => () => Promise.resolve({ data });
+const fail = () => Promise.reject(new Error('Network Error'));
+
+const answerRequests = ({
+  status = succeed({ verification_id: VERIFICATION_ID }),
+  verification = succeed(VERIFICATION),
+}: { status?: () => Promise<any>; verification?: () => Promise<any> } = {}) => {
+  mockedAxios.get.mockImplementation((url) =>
+    String(url).endsWith('/forms/verification-status') ? status() : verification());
+};
+
+const sdk = (config: object, verificationCallback?: jest.Mock) => (
+  <KYCAID
+    config={{ form_url: FORM_URL, form_token: FORM_TOKEN, response_url: RESPONSE_URL, ...config }}
+    verificationCallback={verificationCallback}
+  />
+);
+
+const renderSdk = async (verificationCallback = jest.fn(), config: object = {}) => {
   await act(async () => {
-    renderer = TestRenderer.create(
-      <KYCAID
-        config={{ form_id: FORM_ID, response_url: RESPONSE_URL, ...credentials }}
-        verificationCallback={verificationCallback}
-      />,
-    );
+    renderer = TestRenderer.create(sdk(config, verificationCallback));
   });
 
   return verificationCallback;
@@ -72,12 +91,8 @@ describe('KYCAID WebView navigation and media policy', () => {
     webviewProps.length = 0;
     mockedAxios.post.mockReset();
     mockedAxios.get.mockReset();
-    mockedAxios.post.mockResolvedValue({
-      data: { form_id: FORM_ID, form_url: FORM_URL, verification_id: VERIFICATION_ID },
-    });
-    mockedAxios.get.mockResolvedValue({
-      data: { verification_id: VERIFICATION_ID, status: 'completed', verified: true, verifications: {} },
-    });
+    answerRequests();
+    NativeModules.RNSdk = { getDeviceIdentity: jest.fn().mockResolvedValue(DEVICE) };
     openURL = jest.spyOn(Linking, 'openURL').mockResolvedValue(true);
   });
 
@@ -186,7 +201,7 @@ describe('KYCAID WebView navigation and media policy', () => {
       expect(navigate(MOVED_URL, true, { title: 'forms.kycaid.com' })).toBe(true);
     });
 
-    it('ignores the blank page shown while the form is being created', async () => {
+    it('ignores a blank page before the form', async () => {
       await renderSdk();
       finishLoad('about:blank');
       finishLoad('');
@@ -225,7 +240,7 @@ describe('KYCAID WebView navigation and media policy', () => {
 
   it('completes on a deep link response_url on Android', async () => {
     Platform.OS = 'android';
-    const verificationCallback = await renderSdk(jest.fn(), { api_token: API_TOKEN, response_url: 'myapp://done' });
+    const verificationCallback = await renderSdk(jest.fn(), { response_url: 'myapp://done' });
     commitLoad();
 
     await act(async () => {
@@ -283,10 +298,7 @@ describe('KYCAID WebView navigation and media policy', () => {
   });
 
   it('fetches the verification when the WebView adds a slash to a response_url without a path', async () => {
-    const verificationCallback = await renderSdk(jest.fn(), {
-      api_token: API_TOKEN,
-      response_url: 'https://customer.example.com',
-    });
+    const verificationCallback = await renderSdk(jest.fn(), { response_url: 'https://customer.example.com' });
 
     await act(async () => {
       lastProps().onNavigationStateChange({ url: 'https://customer.example.com/' });
@@ -296,20 +308,63 @@ describe('KYCAID WebView navigation and media policy', () => {
     expect(verificationCallback).toHaveBeenCalled();
   });
 
-  it('fetches the verification with the form_token when the SDK was opened with one', async () => {
-    const verificationCallback = await renderSdk(jest.fn(), { form_token: FORM_TOKEN, applicant_id: APPLICANT_ID });
+  it('finds the verification of the form token and fetches it with the device headers', async () => {
+    const verificationCallback = await renderSdk();
+    const headers = {
+      'form-token': FORM_TOKEN,
+      'X-Device-Fingerprint': DEVICE.fingerprint,
+      'X-Device-Id': DEVICE.deviceId,
+      'X-Kycaid-Sdk-Version': 'react-native/3.0.0',
+    };
+
+    expect(mockedAxios.get).not.toHaveBeenCalled();
 
     await act(async () => {
       navigate(RESPONSE_URL, true);
     });
 
-    expect(verificationRequests()).toHaveLength(1);
-    expect(verificationRequests()[0][1]).toMatchObject({ headers: { 'form-token': FORM_TOKEN } });
-    expect(verificationCallback).toHaveBeenCalled();
+    expect(mockedAxios.get.mock.calls.map(([url, options]) => [url, options?.headers])).toEqual([
+      ['https://api.kycaid.com/forms/verification-status', headers],
+      [`https://api.kycaid.com/verifications/${VERIFICATION_ID}`, headers],
+    ]);
+    expect(verificationCallback).toHaveBeenCalledTimes(1);
+    expect(verificationCallback).toHaveBeenCalledWith(VERIFICATION);
+  });
+
+  it.each([
+    ['has no verification', succeed({ verification_id: null })],
+    ['answers with an error', fail],
+  ])('asks 3 times for the verification and does not call back when the form token %s', async (_name, status) => {
+    answerRequests({ status });
+    const verificationCallback = await renderSdk();
+
+    await act(async () => {
+      navigate(RESPONSE_URL, true);
+      await new Promise((resolve) => setTimeout(resolve, 1200));
+    });
+
+    expect(statusRequests()).toHaveLength(3);
+    expect(verificationRequests()).toHaveLength(0);
+    expect(verificationCallback).not.toHaveBeenCalled();
+    expect(lastProps().source.uri).toBe(RESPONSE_URL);
+  });
+
+  it('calls back when the form token gets its verification on a later attempt', async () => {
+    const status = jest.fn(succeed({ verification_id: VERIFICATION_ID })).mockImplementationOnce(succeed({ verification_id: null }));
+    answerRequests({ status });
+    const verificationCallback = await renderSdk();
+
+    await act(async () => {
+      navigate(RESPONSE_URL, true);
+      await new Promise((resolve) => setTimeout(resolve, 700));
+    });
+
+    expect(statusRequests()).toHaveLength(2);
+    expect(verificationCallback).toHaveBeenCalledTimes(1);
   });
 
   it('retries a failed verification request before giving up', async () => {
-    mockedAxios.get.mockRejectedValueOnce(new Error('Network Error'));
+    answerRequests({ verification: jest.fn(succeed(VERIFICATION)).mockImplementationOnce(fail) });
     const verificationCallback = await renderSdk();
 
     await act(async () => {
@@ -324,7 +379,7 @@ describe('KYCAID WebView navigation and media policy', () => {
   });
 
   it('fetches the verification again on the next response_url after every retry failed', async () => {
-    mockedAxios.get.mockRejectedValue(new Error('Network Error'));
+    answerRequests({ verification: fail });
     const verificationCallback = await renderSdk();
     verificationCallback.mockClear();
 
@@ -336,9 +391,7 @@ describe('KYCAID WebView navigation and media policy', () => {
     expect(verificationRequests()).toHaveLength(3);
     expect(verificationCallback).not.toHaveBeenCalled();
 
-    mockedAxios.get.mockResolvedValue({
-      data: { verification_id: VERIFICATION_ID, status: 'completed', verified: true, verifications: {} },
-    });
+    answerRequests();
     await act(async () => {
       navigate(RESPONSE_URL, true);
     });
@@ -350,7 +403,7 @@ describe('KYCAID WebView navigation and media policy', () => {
   });
 
   it('loads response_url in the WebView when every verification request failed', async () => {
-    mockedAxios.get.mockImplementation(() => Promise.reject(new Error('Network Error')));
+    answerRequests({ verification: fail });
     const verificationCallback = await renderSdk();
     verificationCallback.mockClear();
 
@@ -377,8 +430,8 @@ describe('KYCAID WebView navigation and media policy', () => {
   it.each(['myapp://done', 'myapp:/done', 'myapp:///done'])(
     'opens the deep link %s through the system when every verification request failed',
     async (responseUrl) => {
-      mockedAxios.get.mockImplementation(() => Promise.reject(new Error('Network Error')));
-      const verificationCallback = await renderSdk(jest.fn(), { api_token: API_TOKEN, response_url: responseUrl });
+      answerRequests({ verification: fail });
+      const verificationCallback = await renderSdk(jest.fn(), { response_url: responseUrl });
 
       await act(async () => {
         expect(navigate(responseUrl, true)).toBe(false);
@@ -401,7 +454,7 @@ describe('KYCAID WebView navigation and media policy', () => {
   );
 
   it('reports a deep link response_url through the callback without opening it', async () => {
-    const verificationCallback = await renderSdk(jest.fn(), { api_token: API_TOKEN, response_url: 'myapp://done' });
+    const verificationCallback = await renderSdk(jest.fn(), { response_url: 'myapp://done' });
 
     await act(async () => {
       expect(navigate('myapp://done', true)).toBe(false);
@@ -420,16 +473,16 @@ describe('KYCAID WebView navigation and media policy', () => {
     act(() => renderer?.unmount());
 
     webviewProps.length = 0;
-    mockedAxios.post.mockRejectedValue(new Error('Request failed with status code 403'));
-    const secondCallback = await renderSdk();
+    const secondUrl = 'https://forms.kycaid.com/ee12cd340727094ea51b5715b2fcc1c47571';
+    const secondCallback = await renderSdk(jest.fn(), { form_url: secondUrl });
 
-    expect(webviewProps.map(({ source }) => source.uri).filter(Boolean)).toEqual([]);
+    expect(new Set(webviewProps.map(({ source }) => source.uri))).toEqual(new Set([`${secondUrl}?reactNative=1`]));
     expect(secondCallback).not.toHaveBeenCalled();
   });
 
   it('does not report a verification requested by a closed screen to the next one', async () => {
     let respond: (value: object) => void = () => undefined;
-    mockedAxios.get.mockImplementation(() => new Promise((resolve) => { respond = resolve; }));
+    answerRequests({ verification: () => new Promise((resolve) => { respond = resolve; }) });
     await renderSdk();
     await act(async () => {
       navigate(RESPONSE_URL, true);
@@ -438,9 +491,77 @@ describe('KYCAID WebView navigation and media policy', () => {
 
     const secondCallback = await renderSdk();
     await act(async () => {
-      respond({ data: { verification_id: VERIFICATION_ID, status: 'completed', verified: true, verifications: {} } });
+      respond({ data: VERIFICATION });
     });
 
     expect(secondCallback).not.toHaveBeenCalled();
+  });
+
+  it('opens form_url from the config with the language and sends no request', async () => {
+    await renderSdk(jest.fn(), { language: 'uk' });
+
+    expect(new Set(webviewProps.map(({ source }) => source.uri))).toEqual(new Set([`${FORM_URL}?reactNative=1&lang=uk`]));
+    expect(mockedAxios.post).not.toHaveBeenCalled();
+    expect(mockedAxios.get).not.toHaveBeenCalled();
+  });
+
+  it('keeps the opened form when the app renders again with another form_url', async () => {
+    await renderSdk();
+    await act(async () => {
+      renderer?.update(sdk({ form_url: 'https://forms.kycaid.com/other', form_token: 'other' }));
+    });
+    await act(async () => {
+      navigate(RESPONSE_URL, true);
+    });
+
+    expect(lastProps().source.uri).toBe(`${FORM_URL}?reactNative=1`);
+    expect(statusRequests()[0][1]).toMatchObject({ headers: { 'form-token': FORM_TOKEN } });
+  });
+
+  it('asks the native module for the device ID when the form opens', async () => {
+    await renderSdk();
+
+    expect(NativeModules.RNSdk.getDeviceIdentity).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads the Turnstile frames in the form without opening them outside', async () => {
+    await renderSdk();
+    finishLoad();
+
+    expect(navigate('https://challenges.cloudflare.com/cdn-cgi/challenge-platform/h/b/turnstile/if/ov2/', false)).toBe(true);
+    expect(navigate('about:blank', false)).toBe(true);
+    expect(navigate('about:srcdoc', false)).toBe(true);
+    expect(openURL).not.toHaveBeenCalled();
+    expect(lastProps().javaScriptEnabled).not.toBe(false);
+    expect(lastProps().domStorageEnabled).not.toBe(false);
+    expect(lastProps().userAgent).toBeUndefined();
+  });
+
+  describe('with a config the SDK refuses', () => {
+    let logError: jest.SpyInstance;
+
+    beforeEach(() => {
+      logError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    });
+
+    afterEach(() => {
+      logError.mockRestore();
+    });
+
+    it.each([
+      ['only api_token', { form_url: undefined, form_token: undefined, api_token: API_TOKEN }, /^KYCAID: api_token is not supported\./],
+      ['api_token with a form', { api_token: API_TOKEN }, /^KYCAID: api_token is not supported\./],
+      ['no form_url', { form_url: undefined }, /^KYCAID: form_url is required\./],
+      ['no form_token', { form_token: undefined }, /^KYCAID: form_token is required\./],
+    ])('logs one error for %s, opens nothing and sends nothing', async (_name, config, message) => {
+      await renderSdk(jest.fn(), config);
+
+      expect(logError.mock.calls).toEqual([[expect.stringMatching(message)]]);
+      expect(JSON.stringify(logError.mock.calls)).not.toContain(API_TOKEN);
+      expect(renderer?.toJSON()).toBeNull();
+      expect(webviewProps).toHaveLength(0);
+      expect(mockedAxios.get).not.toHaveBeenCalled();
+      expect(mockedAxios.post).not.toHaveBeenCalled();
+    });
   });
 });

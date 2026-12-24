@@ -3,44 +3,37 @@ import { Linking, Platform } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { Provider, useDispatch, useSelector } from 'react-redux';
 import { Dispatch } from 'redux';
+import { Config, getConfigError } from './api/config';
+import { getDeviceHeaders } from './api/deviceHeaders';
 import { configureStore } from './store/store';
 import { canFollowRedirect, getOrigin, isSameUrl, NavigationRequest, resolveNavigation } from './webview/navigationPolicy';
 import {
-  FormsAction,
-  generateForm,
   getVerification,
   resetVerificationData,
-  selectGenerateFormData,
   selectGetVerificationData,
   selectGetVerificationError,
   VerificationData,
   VerificationsAction,
 } from './store';
 
-export interface Config {
-  form_id: string;
-  applicant_id?: string;
-  api_url?: string;
-  response_url?: string;
-  form_token?: string;
-  api_token?: string;
-  language?: string;
-}
-
 interface Props {
   config: Config;
   verificationCallback?: (data?: VerificationData) => void;
 }
 
-const KYCaidComponent: FC<Props> = ({
+interface FormProps extends Props {
+  form: Pick<Config, 'form_url' | 'form_token'>;
+}
+
+const KYCaidComponent: FC<FormProps> = ({
   config,
+  form,
   verificationCallback,
 }): ReactElement => {
-  const dispatch = useDispatch<Dispatch<FormsAction | VerificationsAction>>();
-  const generatedForm = useSelector(selectGenerateFormData);
+  const dispatch = useDispatch<Dispatch<VerificationsAction>>();
   const verificationData = useSelector(selectGetVerificationData);
   const verificationError = useSelector(selectGetVerificationError);
-  const requestedVerificationRef = useRef<string | undefined>(undefined);
+  const verificationRequestedRef = useRef(false);
   const redirectedOriginRef = useRef('');
   const formShownRef = useRef(false);
   const [verificationFailed, setVerificationFailed] = useState(false);
@@ -48,7 +41,8 @@ const KYCaidComponent: FC<Props> = ({
   const responsePageUrl = getOrigin(config.response_url || '') ? config.response_url : undefined;
 
   useEffect(() => {
-    dispatch(generateForm(config));
+    // Creates the device ID at the first start, and tells the developer at once when the native module is missing.
+    getDeviceHeaders();
     dispatch(resetVerificationData());
   }, []);
 
@@ -59,8 +53,8 @@ const KYCaidComponent: FC<Props> = ({
   }, [verificationData?.verification_id]);
 
   useEffect(() => {
-    if (verificationError && requestedVerificationRef.current) {
-      requestedVerificationRef.current = undefined;
+    if (verificationError && verificationRequestedRef.current) {
+      verificationRequestedRef.current = false;
       setVerificationFailed(true);
 
       if (config.response_url && !responsePageUrl) {
@@ -70,16 +64,9 @@ const KYCaidComponent: FC<Props> = ({
   }, [verificationError]);
 
   const requestVerification = () => {
-    const verificationId = generatedForm?.verification_id;
-
-    if (verificationId && requestedVerificationRef.current !== verificationId) {
-      requestedVerificationRef.current = verificationId;
-      dispatch(getVerification({
-        api_url: config.api_url,
-        form_token: config.form_token,
-        api_token: config.api_token,
-        verification_id: verificationId
-      }));
+    if (!verificationRequestedRef.current) {
+      verificationRequestedRef.current = true;
+      dispatch(getVerification({ api_url: config.api_url, form_token: form.form_token }));
     }
   }
 
@@ -90,7 +77,7 @@ const KYCaidComponent: FC<Props> = ({
   }
 
   // form_url may redirect to another host. The WebView stays on the host the form was first shown on.
-  const getFormOrigin = () => redirectedOriginRef.current || getOrigin(generatedForm?.form_url || '');
+  const getFormOrigin = () => redirectedOriginRef.current || getOrigin(form.form_url);
 
   const followRedirect = (url: string) => {
     const origin = getOrigin(url);
@@ -103,7 +90,7 @@ const KYCaidComponent: FC<Props> = ({
   const onFormShown = (event: any) => {
     const url = event?.nativeEvent?.url;
 
-    if (formShownRef.current || verificationFailed || !getFormOrigin() || !getOrigin(url) || isSameUrl(url, config.response_url)) {
+    if (formShownRef.current || verificationFailed || !getOrigin(url) || isSameUrl(url, config.response_url)) {
       return;
     }
 
@@ -139,7 +126,7 @@ const KYCaidComponent: FC<Props> = ({
     return decision === 'allow';
   }
 
-  const formUrl = generatedForm?.form_url ? `${generatedForm?.form_url}?reactNative=1${config.language ? `&lang=${config.language}` : ''}` : '';
+  const formUrl = `${form.form_url}?reactNative=1${config.language ? `&lang=${config.language}` : ''}`;
 
   const sourceUrl = verificationFailed && responsePageUrl ? responsePageUrl : formUrl;
 
@@ -170,13 +157,26 @@ const KYCaidComponent: FC<Props> = ({
   );
 }
 
-export const KYCAID: FC<Props> = (props): ReactElement => {
+export const KYCAID: FC<Props> = (props): ReactElement | null => {
+  // The form stays as it was opened: form_url and form_token belong together, and a new URL would start the form again.
+  const [form] = useState(props.config);
+  const [configError] = useState(() => getConfigError(props.config));
   // A store per screen: a shared one shows the next screen the previous form and its result.
   const [store] = useState(configureStore);
 
+  useEffect(() => {
+    if (configError) {
+      console.error(configError.message);
+    }
+  }, []);
+
+  if (configError) {
+    return null;
+  }
+
   return (
     <Provider store={store}>
-      <KYCaidComponent {...props} />
+      <KYCaidComponent {...props} form={form} />
     </Provider>
   );
 };
