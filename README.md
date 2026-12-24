@@ -33,7 +33,7 @@ $ npm install @kycaid/react-native-sdk@^3.0.0 react-native-webview@^14.0.1
 $ npm uninstall @kycaid/react-native-webview
 ```
 
-If your app already uses `react-native-webview` for its own screens, it must be version 14.0.1 or newer within 14.x. Then follow [Upgrading from 2.x](#upgrading-from-2x). Apps on React Native older than 0.71 stay on SDK 1.x.
+If your app already uses `react-native-webview` for its own screens, it must be version 14.0.1 or newer within 14.x. Then follow [Upgrading from 2.x](#upgrading-from-2x).
 
 ## How it works
 
