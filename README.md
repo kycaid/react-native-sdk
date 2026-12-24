@@ -39,18 +39,22 @@ If your app already uses `react-native-webview` for its own screens, it must be 
 
 The SDK opens a form URL and authenticates with a `form_token`: a token for one applicant and one form. Your backend creates both with your [API key](https://docs.kycaid.com/api/getting-your-api-key).
 
-1. Your backend creates (or finds) the applicant and calls [`POST /forms/{form_id}/urls`](https://docs.kycaid.com/objects/forms/retrieve-form-url) with the `applicant_id` and a `redirect_url` in the body.
+First set **Redirect URL** in the settings of the form in the Dashboard, for example `https://kyc.example.com/complete`. The form opens this URL when the applicant finishes, and the SDK recognises it. Then, for each verification:
+
+1. Your backend creates (or finds) the applicant and calls [`POST /forms/{form_id}/urls`](https://docs.kycaid.com/objects/forms/retrieve-form-url) with the `applicant_id` in the body.
 2. Your backend returns `form_url` and `form_token` from the response to the app.
-3. The app passes them to the `KYCAID` component, with the same `redirect_url` as `response_url`. Use one constant URL for every start: a form URL that the applicant has not completed yet can be returned again, with its first `redirect_url`.
-4. The applicant completes the form and taps **Complete** on its status page. The form opens this URL, and the SDK fetches the verification and calls `verificationCallback`.
+3. The app passes them to the `KYCAID` component, with the Redirect URL of the form as `response_url`.
+4. The applicant completes the form and taps **Complete** on its status page. The form opens the Redirect URL, and the SDK fetches the verification and calls `verificationCallback`.
 
 By default the form shows the status page and waits for the tap. To open the URL without it, turn on **Skip status page** in the settings of the form in the Dashboard. If the applicant closes the screen before the form opens the URL, `verificationCallback` is not called.
 
-If the form has **Allow new attempts** turned on, set the same URL as **Redirect URL** in the settings of the form too. A new attempt that the applicant starts with **Try again** takes the URL from there, not from the request of your server. It also has its own `form_token`, so `verificationCallback` still returns the first attempt: take the result of the new one from the [Verification completed](https://docs.kycaid.com/callbacks/verification-completed) callback on your server.
+If the form has **Allow new attempts** turned on, a declined applicant can tap **Try again**. The SDK opens the new attempt, and `verificationCallback` gets the verification of the attempt in which the applicant tapped **Complete**.
+
+Do not send `redirect_url` in the request of your server. It replaces the Redirect URL for one form URL only: a new attempt opens the URL from the settings again, and a form URL that the applicant has not completed yet can be returned with the `redirect_url` of an earlier request. The SDK recognises only `response_url`.
 
 > **Keep your API key on your server.** Anyone who has it can send requests on behalf of your project. Never put it in the app.
 
-Create a new form URL on your server for each start of the SDK. The SDK returns the verification of the `form_token` it was started with.
+Create a new form URL on your server for each start of the SDK. If the applicant already has a newer attempt, an old form URL can open that one.
 
 ## Usage
 
@@ -64,10 +68,7 @@ const response = await fetch(`https://api.kycaid.com/forms/${FORM_ID}/urls`, {
         'Authorization': `Token ${process.env.KYCAID_API_KEY}`,
         'Content-Type': 'application/json',
     },
-    body: JSON.stringify({
-        applicant_id: applicantId,
-        redirect_url: 'https://kyc.example.com/complete',
-    }),
+    body: JSON.stringify({ applicant_id: applicantId }),
 });
 if (!response.ok) throw new Error(`KYCAID form URL request failed: ${response.status}`);
 const { form_url, form_token } = await response.json();
@@ -93,7 +94,7 @@ function App({ formUrl, formToken }) {
                 config={{
                     form_url: formUrl,
                     form_token: formToken,
-                    // The same URL as redirect_url on your server.
+                    // Redirect URL from the settings of the form.
                     response_url: 'https://kyc.example.com/complete',
                 }}
                 verificationCallback={handleVerificationCallback}
@@ -162,7 +163,7 @@ Value of `form_token` from the same response.
 `response_url`
 *string*
 
-The `redirect_url` that your server sent in `POST /forms/{form_id}/urls`, see [How it works](#how-it-works). When the form navigates to this URL, the SDK fetches the verification and calls `verificationCallback`. The page itself is loaded only if the verification could not be fetched; an app deep link (`myapp://done`) is then opened through the system instead. Without `response_url` the callback is not called, and a redirect from the form to another origin opens in the system browser.
+The **Redirect URL** from the settings of the form, see [How it works](#how-it-works). When the form navigates to this URL, the SDK fetches the verification and calls `verificationCallback`. The page itself is loaded only if the verification could not be fetched; an app deep link (`myapp://done`) is then opened through the system instead. Without `response_url` the callback is not called, and a redirect from the form to another origin opens in the system browser.
 
 `language`
 *string*

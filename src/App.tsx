@@ -6,7 +6,14 @@ import { Dispatch } from 'redux';
 import { Config, getConfigError } from './api/config';
 import { getDeviceHeaders } from './api/deviceHeaders';
 import { configureStore } from './store/store';
-import { canFollowRedirect, getOrigin, isSameUrl, NavigationRequest, resolveNavigation } from './webview/navigationPolicy';
+import {
+  canFollowRedirect,
+  getFormToken,
+  getOrigin,
+  isSameUrl,
+  NavigationRequest,
+  resolveNavigation,
+} from './webview/navigationPolicy';
 import {
   getVerification,
   resetVerificationData,
@@ -33,6 +40,9 @@ const KYCaidComponent: FC<FormProps> = ({
   const dispatch = useDispatch<Dispatch<VerificationsAction>>();
   const verificationData = useSelector(selectGetVerificationData);
   const verificationError = useSelector(selectGetVerificationError);
+  // The attempt on the screen: the one of the config, then each one that the applicant starts in the form.
+  const [attempt, setAttempt] = useState(form);
+  const openedFormTokensRef = useRef([form.form_token, getFormToken(form.form_url)]);
   const verificationRequestedRef = useRef(false);
   const redirectedOriginRef = useRef('');
   const formShownRef = useRef(false);
@@ -68,24 +78,50 @@ const KYCaidComponent: FC<FormProps> = ({
   const requestVerification = () => {
     if (!verificationRequestedRef.current) {
       verificationRequestedRef.current = true;
-      dispatch(getVerification({ api_url: config.api_url, form_token: form.form_token }));
-    }
-  }
-
-  const onNavigationStateChange = (event: any) => {
-    if (isSameUrl(event?.url, config.response_url)) {
-      requestVerification();
+      dispatch(getVerification({ api_url: config.api_url, form_token: attempt.form_token }));
     }
   }
 
   // form_url may redirect to another host. The WebView stays on the host the form was first shown on.
-  const getFormOrigin = () => redirectedOriginRef.current || getOrigin(form.form_url);
+  const getFormOrigin = () => redirectedOriginRef.current || getOrigin(attempt.form_url);
 
   const followRedirect = (url: string) => {
     const origin = getOrigin(url);
 
     if (canFollowRedirect(getFormOrigin(), origin)) {
       redirectedOriginRef.current = origin;
+    }
+  }
+
+  // "Try again", or an old form URL of an applicant who has a newer one, leads to a URL with another form token and
+  // without the parameters of the SDK. The SDK opens it itself, and returns the verification of that attempt.
+  const openNextAttempt = (url: string, formLoading = false): boolean => {
+    const formToken = getFormToken(url);
+    const origin = getOrigin(url);
+    const isFormHost = [getFormOrigin(), getOrigin(attempt.form_url)].includes(origin)
+      || (formLoading && canFollowRedirect(getFormOrigin(), origin));
+
+    if (!formToken || !isFormHost || openedFormTokensRef.current.includes(formToken)) {
+      return false;
+    }
+
+    openedFormTokensRef.current.push(formToken);
+    verificationRequestedRef.current = false;
+    redirectedOriginRef.current = '';
+    formShownRef.current = false;
+    setVerificationFailed(false);
+    dispatch(resetVerificationData());
+    setAttempt({ form_url: url, form_token: formToken });
+
+    return true;
+  }
+
+  const onNavigationStateChange = (event: any) => {
+    if (isSameUrl(event?.url, config.response_url)) {
+      requestVerification();
+    } else {
+      // Android loads a page without the check below when the app does not answer in time.
+      openNextAttempt(event?.url);
     }
   }
 
@@ -105,6 +141,11 @@ const KYCaidComponent: FC<FormProps> = ({
     // a title means that a page is shown. On Android the title says nothing before the page is shown.
     const pageInUse = request.navigationType === 'click' || (Platform.OS !== 'android' && !!request.title);
     const formLoading = !formShownRef.current && !verificationFailed && !pageInUse;
+
+    if (request.isTopFrame !== false && openNextAttempt(request.url, formLoading)) {
+      return false;
+    }
+
     const decision = resolveNavigation(request, {
       formOrigin: getFormOrigin(),
       responseUrl: config.response_url,
@@ -128,7 +169,7 @@ const KYCaidComponent: FC<FormProps> = ({
     return decision === 'allow';
   }
 
-  const formUrl = `${form.form_url}${form.form_url.includes('?') ? '&' : '?'}reactNative=1${config.language ? `&lang=${config.language}` : ''}`;
+  const formUrl = `${attempt.form_url}${attempt.form_url.includes('?') ? '&' : '?'}reactNative=1${config.language ? `&lang=${config.language}` : ''}`;
 
   const sourceUrl = verificationFailed && responsePageUrl ? responsePageUrl : formUrl;
 

@@ -1,8 +1,16 @@
-import { takeEvery } from 'redux-saga/effects';
+import { call, takeLatest } from 'redux-saga/effects';
 
-import { GET_VERIFICATION_FETCH } from '../constants';
+import { GetVerificationFetch, GetVerificationReset } from '../actions';
+import { GET_VERIFICATION_FETCH, GET_VERIFICATION_RESET } from '../constants';
 import { getVerificationSaga } from './getVerificationSaga';
 
+function* verificationSaga(action: GetVerificationFetch | GetVerificationReset) {
+  if (action.type === GET_VERIFICATION_FETCH) {
+    yield call(getVerificationSaga, action);
+  }
+}
+
 export function* rootVerificationsSaga() {
-  yield takeEvery(GET_VERIFICATION_FETCH, getVerificationSaga);
+  // A new attempt in the form resets the data: the request of the previous attempt stops there.
+  yield takeLatest([GET_VERIFICATION_FETCH, GET_VERIFICATION_RESET], verificationSaga);
 }

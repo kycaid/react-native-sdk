@@ -513,6 +513,185 @@ describe('KYCAID WebView navigation and media policy', () => {
     expect(secondCallback).not.toHaveBeenCalled();
   });
 
+  describe('when the applicant starts a new attempt in the form', () => {
+    const NEXT_FORM_TOKEN = 'ab12cd340727094ea51b5715b2fcc1c47571';
+    const NEXT_FORM_URL = `https://forms.kycaid.com/${NEXT_FORM_TOKEN}`;
+    const NEXT_VERIFICATION = { ...VERIFICATION, verification_id: 'ba12cd340727094ea51b5715b2fcc1c47571' };
+
+    const formTokens = () => mockedAxios.get.mock.calls.map(([, options]) => options?.headers?.['form-token']);
+
+    const answerByFormToken = (first: () => Promise<any> = succeed(VERIFICATION)) => {
+      mockedAxios.get.mockImplementation((url, options) => {
+        const isNext = options?.headers?.['form-token'] === NEXT_FORM_TOKEN;
+
+        if (String(url).endsWith('/forms/verification-status')) {
+          return succeed({ verification_id: (isNext ? NEXT_VERIFICATION : VERIFICATION).verification_id })();
+        }
+
+        return isNext ? succeed(NEXT_VERIFICATION)() : first();
+      });
+    };
+
+    const open = async (url: string, isTopFrame?: boolean) => {
+      let shouldLoad = true;
+      await act(async () => {
+        shouldLoad = navigate(url, isTopFrame);
+      });
+
+      return shouldLoad;
+    };
+
+    beforeEach(() => answerByFormToken());
+
+    it.each([['ios', true], ['android', undefined]] as const)(
+      'opens it with the parameters of the SDK and returns its verification on %s', async (os, isTopFrame) => {
+        Platform.OS = os;
+        const verificationCallback = await renderSdk(jest.fn(), { language: 'uk' });
+        act(() => finishLoad());
+
+        expect(await open(NEXT_FORM_URL, isTopFrame)).toBe(false);
+        expect(lastProps().source.uri).toBe(`${NEXT_FORM_URL}?reactNative=1&lang=uk`);
+        expect(await open(lastProps().source.uri, isTopFrame)).toBe(true);
+        await open(RESPONSE_URL, isTopFrame);
+
+        expect(openURL).not.toHaveBeenCalled();
+        expect(formTokens()).toEqual([NEXT_FORM_TOKEN, NEXT_FORM_TOKEN]);
+        expect(verificationCallback.mock.calls).toEqual([[NEXT_VERIFICATION]]);
+      });
+
+    it('returns both verifications when the first attempt has opened response_url too', async () => {
+      const verificationCallback = await renderSdk();
+      act(() => finishLoad());
+
+      await open(RESPONSE_URL, true);
+      await open(NEXT_FORM_URL, true);
+      await open(RESPONSE_URL, true);
+
+      expect(verificationCallback.mock.calls).toEqual([[VERIFICATION], [NEXT_VERIFICATION]]);
+    });
+
+    it('follows an old form URL that redirects to the newer attempt', async () => {
+      const verificationCallback = await renderSdk();
+
+      expect(await open(NEXT_FORM_URL, true)).toBe(false);
+      await open(RESPONSE_URL, true);
+
+      expect(lastProps().source.uri).toBe(`${NEXT_FORM_URL}?reactNative=1`);
+      expect(verificationCallback.mock.calls).toEqual([[NEXT_VERIFICATION]]);
+    });
+
+    it('opens it in the WebView when the first form was redirected to another host', async () => {
+      await renderSdk();
+      await open(`https://kyc.example.org/${FORM_TOKEN}`, true);
+      act(() => finishLoad(`https://kyc.example.org/${FORM_TOKEN}`));
+
+      expect(await open(NEXT_FORM_URL, true)).toBe(false);
+      expect(openURL).not.toHaveBeenCalled();
+      expect(lastProps().source.uri).toBe(`${NEXT_FORM_URL}?reactNative=1`);
+    });
+
+    it('opens it when the WebView has loaded the page without asking', async () => {
+      Platform.OS = 'android';
+      const verificationCallback = await renderSdk();
+      await act(async () => {
+        lastProps().onNavigationStateChange({ url: NEXT_FORM_URL });
+      });
+      await open(RESPONSE_URL);
+
+      expect(lastProps().source.uri).toBe(`${NEXT_FORM_URL}?reactNative=1`);
+      expect(verificationCallback.mock.calls).toEqual([[NEXT_VERIFICATION]]);
+    });
+
+    it('stays on it when a late event of the previous page comes', async () => {
+      await renderSdk();
+      await open(NEXT_FORM_URL, true);
+      await act(async () => {
+        lastProps().onNavigationStateChange({ url: `${FORM_URL}?reactNative=1` });
+      });
+      await open(RESPONSE_URL, true);
+
+      expect(lastProps().source.uri).toBe(`${NEXT_FORM_URL}?reactNative=1`);
+      expect(formTokens()).toEqual([NEXT_FORM_TOKEN, NEXT_FORM_TOKEN]);
+    });
+
+    it('follows an old form URL that redirects to the newer attempt on another host', async () => {
+      const nextFormUrl = `https://forms2.example.com/${NEXT_FORM_TOKEN}`;
+      const verificationCallback = await renderSdk(jest.fn(), { language: 'uk' });
+
+      expect(await open(nextFormUrl, true)).toBe(false);
+      expect(await open(lastProps().source.uri, true)).toBe(true);
+      await open(RESPONSE_URL, true);
+
+      expect(lastProps().source.uri).toBe(`${nextFormUrl}?reactNative=1&lang=uk`);
+      expect(verificationCallback.mock.calls).toEqual([[NEXT_VERIFICATION]]);
+    });
+
+    it('does not return the previous attempt while the new one is open', async () => {
+      let respondFirst: (value: object) => void = () => undefined;
+      answerByFormToken(() => new Promise((resolve) => { respondFirst = resolve; }));
+      const verificationCallback = await renderSdk();
+      await open(RESPONSE_URL, true);
+      await open(NEXT_FORM_URL, true);
+      await act(async () => {
+        respondFirst({ data: VERIFICATION });
+      });
+      expect(verificationCallback).not.toHaveBeenCalled();
+      await open(RESPONSE_URL, true);
+
+      expect(verificationCallback.mock.calls).toEqual([[NEXT_VERIFICATION]]);
+    });
+
+    it('stays on it when the request of the previous attempt fails later', async () => {
+      let failFirst: (error: Error) => void = () => undefined;
+      answerByFormToken(() => new Promise((_resolve, reject) => { failFirst = reject; }));
+      const verificationCallback = await renderSdk(jest.fn(), { response_url: 'myapp://done' });
+      jest.useFakeTimers();
+
+      try {
+        await open('myapp://done', true);
+        await open(NEXT_FORM_URL, true);
+        for (let attempt = 0; attempt < 3; attempt++) {
+          await act(async () => {
+            failFirst(new Error('Network Error'));
+            await jest.advanceTimersByTimeAsync(500);
+          });
+        }
+      } finally {
+        jest.useRealTimers();
+      }
+
+      expect(openURL).not.toHaveBeenCalled();
+      expect(lastProps().source.uri).toBe(`${NEXT_FORM_URL}?reactNative=1`);
+
+      await open('myapp://done', true);
+      expect(verificationCallback.mock.calls).toEqual([[NEXT_VERIFICATION]]);
+    });
+
+    it.each([
+      ['in a frame', NEXT_FORM_URL, false],
+      ['on another host', `https://other.example.com/${NEXT_FORM_TOKEN}`, true],
+      ['over http', `http://forms.kycaid.com/${NEXT_FORM_TOKEN}`, true],
+      ['of a page without a form token', 'https://forms.kycaid.com/terms', true],
+      ['deeper in the path', `https://forms.kycaid.com/files/${NEXT_FORM_TOKEN}`, true],
+    ])('does not take a URL %s for a new attempt', async (_name, url, isTopFrame) => {
+      const verificationCallback = await renderSdk();
+      act(() => finishLoad());
+      await open(url, isTopFrame);
+      await open(RESPONSE_URL, true);
+
+      expect(lastProps().source.uri).toBe(`${FORM_URL}?reactNative=1`);
+      expect(verificationCallback.mock.calls).toEqual([[VERIFICATION]]);
+    });
+
+    it('keeps the form_token of the config when form_url has another one', async () => {
+      await renderSdk(jest.fn(), { form_url: NEXT_FORM_URL });
+      await open(`${NEXT_FORM_URL}/?reactNative=1`, true);
+      await open(RESPONSE_URL, true);
+
+      expect(formTokens()).toEqual([FORM_TOKEN, FORM_TOKEN]);
+    });
+  });
+
   it('opens form_url from the config with the language and sends no request', async () => {
     await renderSdk(jest.fn(), { language: 'uk' });
 

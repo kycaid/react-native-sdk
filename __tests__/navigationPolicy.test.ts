@@ -1,4 +1,4 @@
-import { getOrigin, resolveNavigation } from '../src/webview/navigationPolicy';
+import { getFormToken, getOrigin, resolveNavigation } from '../src/webview/navigationPolicy';
 
 const FORM_ORIGIN = 'https://forms.kycaid.com';
 const RESPONSE_URL = 'https://customer.example.com/kyc/done';
@@ -26,6 +26,27 @@ describe('getOrigin', () => {
       expect(getOrigin(url)).toBe('');
     },
   );
+});
+
+describe('getFormToken', () => {
+  const FORM_TOKEN = 'ab12cd340727094ea51b5715b2fcc1c47571';
+
+  it.each([
+    [`https://forms.kycaid.com/${FORM_TOKEN}`, FORM_TOKEN],
+    [`https://forms.kycaid.com/${FORM_TOKEN}/?reactNative=1&lang=uk`, FORM_TOKEN],
+    [`https://forms.kycaid.com:8443/${FORM_TOKEN}#step`, FORM_TOKEN],
+    ['https://forms.kycaid.com/7b8a1a74-0727-494e-a51b-5715b2fcc1c4', '7b8a1a74-0727-494e-a51b-5715b2fcc1c4'],
+    ['https://forms.kycaid.com/', ''],
+    ['https://forms.kycaid.com', ''],
+    [`https://forms.kycaid.com/files/${FORM_TOKEN}`, ''],
+    [`https://forms.kycaid.com/${FORM_TOKEN}/next`, ''],
+    [`https://forms.kycaid.com/${FORM_TOKEN}0`, ''],
+    [`https://forms.kycaid.com/?token=${FORM_TOKEN}`, ''],
+    ['about:blank', ''],
+    ['', ''],
+  ])('reads the form token of %s', (url, formToken) => {
+    expect(getFormToken(url)).toBe(formToken);
+  });
 });
 
 describe('resolveNavigation', () => {
