@@ -41,11 +41,12 @@ const KYCaidComponent: FC<FormProps> = ({
   const verificationData = useSelector(selectGetVerificationData);
   const verificationError = useSelector(selectGetVerificationError);
   // The attempt on the screen: the one of the config, then each one that the applicant starts in the form.
-  const [attempt, setAttempt] = useState(form);
+  const [attempt, setAttempt] = useState({ ...form, language: config.language });
   const openedFormTokensRef = useRef([form.form_token, getFormToken(form.form_url)]);
   const verificationRequestedRef = useRef(false);
   const redirectedOriginRef = useRef('');
   const formShownRef = useRef(false);
+  const previousTitleRef = useRef('');
   const [verificationFailed, setVerificationFailed] = useState(false);
   // An app deep link has no origin. The WebView cannot load one, and iOS throws on a link without a host.
   const responsePageUrl = getOrigin(config.response_url || '') ? config.response_url : undefined;
@@ -95,23 +96,33 @@ const KYCaidComponent: FC<FormProps> = ({
 
   // "Try again", or an old form URL of an applicant who has a newer one, leads to a URL with another form token and
   // without the parameters of the SDK. The SDK opens it itself, and returns the verification of that attempt.
-  const openNextAttempt = (url: string, formLoading = false): boolean => {
+  const openNextAttempt = ({ url, title = '' }: NavigationRequest, formLoading = false): boolean => {
     const formToken = getFormToken(url);
     const origin = getOrigin(url);
-    const isFormHost = [getFormOrigin(), getOrigin(attempt.form_url)].includes(origin)
+    // After a redirect to another host, the API still creates new form URLs on the first one.
+    const isFormHost = [getFormOrigin(), getOrigin(attempt.form_url), getOrigin(form.form_url)].includes(origin)
       || (formLoading && canFollowRedirect(getFormOrigin(), origin));
 
-    if (!formToken || !isFormHost || openedFormTokensRef.current.includes(formToken)) {
+    if (
+      !formToken
+      || !isFormHost
+      || isSameUrl(url, config.response_url)
+      || openedFormTokensRef.current.includes(formToken)
+    ) {
       return false;
     }
 
+    // The form remembers the language that the applicant picked in it, per host.
+    const language = formShownRef.current && origin === getFormOrigin() ? undefined : config.language;
+
     openedFormTokensRef.current.push(formToken);
+    previousTitleRef.current = title;
     verificationRequestedRef.current = false;
     redirectedOriginRef.current = '';
     formShownRef.current = false;
     setVerificationFailed(false);
     dispatch(resetVerificationData());
-    setAttempt({ form_url: url, form_token: formToken });
+    setAttempt({ form_url: url, form_token: formToken, language });
 
     return true;
   }
@@ -121,7 +132,7 @@ const KYCaidComponent: FC<FormProps> = ({
       requestVerification();
     } else {
       // Android loads a page without the check below when the app does not answer in time.
-      openNextAttempt(event?.url);
+      openNextAttempt({ url: event?.url, title: event?.title });
     }
   }
 
@@ -138,11 +149,13 @@ const KYCaidComponent: FC<FormProps> = ({
 
   const onShouldStartLoadWithRequest = (request: NavigationRequest): boolean => {
     // iOS reports the end of the load late, when the form may already be in use: a tap is not a redirect, and
-    // a title means that a page is shown. On Android the title says nothing before the page is shown.
-    const pageInUse = request.navigationType === 'click' || (Platform.OS !== 'android' && !!request.title);
+    // a title means that a page is shown, if it is not left from the previous attempt. On Android the title says
+    // nothing before the page is shown.
+    const pageShown = Platform.OS !== 'android' && !!request.title && request.title !== previousTitleRef.current;
+    const pageInUse = request.navigationType === 'click' || pageShown;
     const formLoading = !formShownRef.current && !verificationFailed && !pageInUse;
 
-    if (request.isTopFrame !== false && openNextAttempt(request.url, formLoading)) {
+    if (request.isTopFrame !== false && openNextAttempt(request, formLoading)) {
       return false;
     }
 
@@ -169,7 +182,7 @@ const KYCaidComponent: FC<FormProps> = ({
     return decision === 'allow';
   }
 
-  const formUrl = `${attempt.form_url}${attempt.form_url.includes('?') ? '&' : '?'}reactNative=1${config.language ? `&lang=${config.language}` : ''}`;
+  const formUrl = `${attempt.form_url}${attempt.form_url.includes('?') ? '&' : '?'}reactNative=1${attempt.language ? `&lang=${attempt.language}` : ''}`;
 
   const sourceUrl = verificationFailed && responsePageUrl ? responsePageUrl : formUrl;
 

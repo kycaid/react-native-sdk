@@ -541,6 +541,15 @@ describe('KYCAID WebView navigation and media policy', () => {
       return shouldLoad;
     };
 
+    const navigateInAct = (url: string, isTopFrame?: boolean, event?: object) => {
+      let shouldLoad = true;
+      act(() => {
+        shouldLoad = navigate(url, isTopFrame, event);
+      });
+
+      return shouldLoad;
+    };
+
     beforeEach(() => answerByFormToken());
 
     it.each([['ios', true], ['android', undefined]] as const)(
@@ -550,7 +559,7 @@ describe('KYCAID WebView navigation and media policy', () => {
         act(() => finishLoad());
 
         expect(await open(NEXT_FORM_URL, isTopFrame)).toBe(false);
-        expect(lastProps().source.uri).toBe(`${NEXT_FORM_URL}?reactNative=1&lang=uk`);
+        expect(lastProps().source.uri).toBe(`${NEXT_FORM_URL}?reactNative=1`);
         expect(await open(lastProps().source.uri, isTopFrame)).toBe(true);
         await open(RESPONSE_URL, isTopFrame);
 
@@ -578,6 +587,55 @@ describe('KYCAID WebView navigation and media policy', () => {
 
       expect(lastProps().source.uri).toBe(`${NEXT_FORM_URL}?reactNative=1`);
       expect(verificationCallback.mock.calls).toEqual([[NEXT_VERIFICATION]]);
+    });
+
+    it('adds the language when the new attempt is on another host than the form on the screen', async () => {
+      await renderSdk(jest.fn(), { language: 'uk' });
+      await open(`https://kyc.example.org/${FORM_TOKEN}`, true);
+      act(() => finishLoad(`https://kyc.example.org/${FORM_TOKEN}`));
+      await open(NEXT_FORM_URL, true);
+
+      expect(lastProps().source.uri).toBe(`${NEXT_FORM_URL}?reactNative=1&lang=uk`);
+    });
+
+    it.each([['ios', true], ['android', undefined]] as const)(
+      'opens it on the host of form_url after an old form URL led to another host on %s', async (os, isTopFrame) => {
+        Platform.OS = os;
+        const verificationCallback = await renderSdk();
+        await open(`https://forms2.example.com/${'ef'.repeat(18)}`, isTopFrame);
+        act(() => finishLoad(lastProps().source.uri));
+
+        expect(await open(NEXT_FORM_URL, isTopFrame)).toBe(false);
+        await open(RESPONSE_URL, isTopFrame);
+
+        expect(openURL).not.toHaveBeenCalled();
+        expect(lastProps().source.uri).toBe(`${NEXT_FORM_URL}?reactNative=1`);
+        expect(verificationCallback.mock.calls).toEqual([[NEXT_VERIFICATION]]);
+      });
+
+    it.each([['ios', true], ['android', undefined]] as const)(
+      'follows a redirect of its form URL while the title of the previous page is still there on %s',
+      async (os, isTopFrame) => {
+        Platform.OS = os;
+        await renderSdk();
+        act(() => finishLoad());
+        const event = { title: 'Verification' };
+
+        expect(navigateInAct(NEXT_FORM_URL, isTopFrame, event)).toBe(false);
+        expect(navigateInAct(`https://kyc.example.org/${NEXT_FORM_TOKEN}`, isTopFrame, event)).toBe(true);
+        expect(openURL).not.toHaveBeenCalled();
+
+        act(() => finishLoad(`https://kyc.example.org/${NEXT_FORM_TOKEN}`));
+        expect(navigateInAct('https://bank.example.com/login', isTopFrame, event)).toBe(false);
+        expect(openURL).toHaveBeenCalledWith('https://bank.example.com/login');
+      });
+
+    it('takes a response_url that looks like a form URL for response_url', async () => {
+      const verificationCallback = await renderSdk(jest.fn(), { response_url: `https://customer.example.com/${NEXT_FORM_TOKEN}` });
+      await open(`https://customer.example.com/${NEXT_FORM_TOKEN}`, true);
+
+      expect(lastProps().source.uri).toBe(`${FORM_URL}?reactNative=1`);
+      expect(verificationCallback.mock.calls).toEqual([[VERIFICATION]]);
     });
 
     it('opens it in the WebView when the first form was redirected to another host', async () => {
