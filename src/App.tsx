@@ -42,6 +42,8 @@ const KYCaidComponent: FC<FormProps> = ({
   const verificationError = useSelector(selectGetVerificationError);
   // The attempt on the screen: the one of the config, then each one that the applicant starts in the form.
   const [attempt, setAttempt] = useState({ ...form, keepsLanguage: false });
+  // The WebView can report several navigations before the next render.
+  const attemptRef = useRef(attempt);
   const openedFormTokensRef = useRef([form.form_token, getFormToken(form.form_url)]);
   const verificationRequestedRef = useRef(false);
   const redirectedOriginRef = useRef('');
@@ -80,12 +82,12 @@ const KYCaidComponent: FC<FormProps> = ({
   const requestVerification = () => {
     if (!verificationRequestedRef.current) {
       verificationRequestedRef.current = true;
-      dispatch(getVerification({ api_url: config.api_url, form_token: attempt.form_token }));
+      dispatch(getVerification({ api_url: config.api_url, form_token: attemptRef.current.form_token }));
     }
   }
 
   // form_url may redirect to another host. The WebView stays on the host the form was first shown on.
-  const getFormOrigin = () => redirectedOriginRef.current || getOrigin(attempt.form_url);
+  const getFormOrigin = () => redirectedOriginRef.current || getOrigin(attemptRef.current.form_url);
 
   const followRedirect = (url: string) => {
     const origin = getOrigin(url);
@@ -97,12 +99,12 @@ const KYCaidComponent: FC<FormProps> = ({
 
   // "Try again", or an old form URL of an applicant who has a newer one, leads to a URL with another form token and
   // without the parameters of the SDK. The SDK opens it itself, and returns the verification of that attempt.
-  const openNextAttempt = (request: NavigationRequest, formLoading = false): boolean => {
+  const openNextAttempt = (request: NavigationRequest, formLoading: boolean): boolean => {
     const { url } = request;
     const formToken = getFormToken(url);
     const origin = getOrigin(url);
     // After a redirect to another host, the API still creates new form URLs on the first one.
-    const isFormHost = [getFormOrigin(), getOrigin(attempt.form_url), getOrigin(form.form_url)].includes(origin)
+    const isFormHost = [getFormOrigin(), getOrigin(attemptRef.current.form_url), getOrigin(form.form_url)].includes(origin)
       || (formLoading && canFollowRedirect(getFormOrigin(), origin));
 
     if (
@@ -124,17 +126,23 @@ const KYCaidComponent: FC<FormProps> = ({
     formShownRef.current = false;
     setVerificationFailed(false);
     dispatch(resetVerificationData());
-    setAttempt({ form_url: url, form_token: formToken, keepsLanguage });
+    attemptRef.current = { form_url: url, form_token: formToken, keepsLanguage };
+    setAttempt(attemptRef.current);
 
     return true;
   }
 
+  const isPageOfAttempt = (url: string): boolean => {
+    const { form_url, form_token } = attemptRef.current;
+    const formToken = getFormToken(url);
+
+    return !formToken || [form_token, getFormToken(form_url)].includes(formToken);
+  }
+
+  // A new attempt is not opened here: this event can come before the older calls of onShouldStartLoadWithRequest.
   const onNavigationStateChange = (event: any) => {
     if (isSameUrl(event?.url, config.response_url)) {
       requestVerification();
-    } else {
-      // Android loads a page without the check below when the app does not answer in time.
-      openNextAttempt({ url: event?.url, title: event?.title });
     }
   }
 
@@ -145,8 +153,9 @@ const KYCaidComponent: FC<FormProps> = ({
       return;
     }
 
-    // Android reports the end of the load for a stopped URL too.
-    if (isSameUrl(url, stoppedRequestRef.current?.url)) {
+    // Android reports the end of the load for a stopped URL too. When the app does not answer in time, Android also
+    // loads the page of a new attempt, and asks onShouldStartLoadWithRequest about it later.
+    if (isSameUrl(url, stoppedRequestRef.current?.url) || !isPageOfAttempt(url)) {
       return;
     }
 

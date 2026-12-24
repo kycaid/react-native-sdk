@@ -673,16 +673,80 @@ describe('KYCAID WebView navigation and media policy', () => {
       expect(lastProps().source.uri).toBe(`${NEXT_FORM_URL}?reactNative=1`);
     });
 
-    it('opens it when the WebView has loaded the page without asking', async () => {
-      Platform.OS = 'android';
-      const verificationCallback = await renderSdk();
-      await act(async () => {
-        lastProps().onNavigationStateChange({ url: NEXT_FORM_URL });
-      });
-      await open(RESPONSE_URL);
+    describe('when the app is busy, so Android loads the page before the SDK answers', () => {
+      const MIDDLE_FORM_URL = `https://forms.kycaid.com/${'ef'.repeat(18)}`;
 
-      expect(lastProps().source.uri).toBe(`${NEXT_FORM_URL}?reactNative=1`);
-      expect(verificationCallback.mock.calls).toEqual([[NEXT_VERIFICATION]]);
+      // With the New Architecture the events of the page come before the older questions of the WebView.
+      const loadWithoutAnswer = async (url: string, questions: string[]) => {
+        await act(async () => {
+          commitLoad(url);
+          lastProps().onNavigationStateChange({ url });
+        });
+        for (const question of questions) {
+          await open(question);
+        }
+        act(() => finishLoad(url));
+      };
+
+      beforeEach(() => {
+        Platform.OS = 'android';
+      });
+
+      it('opens it after "Try again"', async () => {
+        const verificationCallback = await renderSdk(jest.fn(), { language: 'uk' });
+        act(() => commitLoad());
+        await loadWithoutAnswer(NEXT_FORM_URL, [NEXT_FORM_URL]);
+        await open(RESPONSE_URL);
+
+        expect(lastProps().source.uri).toBe(`${NEXT_FORM_URL}?reactNative=1`);
+        expect(verificationCallback.mock.calls).toEqual([[NEXT_VERIFICATION]]);
+      });
+
+      it.each([
+        ['the same host', NEXT_FORM_URL],
+        ['another host', `https://forms2.example.com/${NEXT_FORM_TOKEN}`],
+      ])('keeps the language after an old form URL that redirects to %s', async (_name, nextFormUrl) => {
+        const verificationCallback = await renderSdk(jest.fn(), { language: 'uk' });
+        await loadWithoutAnswer(nextFormUrl, [nextFormUrl]);
+        await open(RESPONSE_URL);
+
+        expect(openURL).not.toHaveBeenCalled();
+        expect(lastProps().source.uri).toBe(`${nextFormUrl}?reactNative=1&lang=uk`);
+        expect(verificationCallback.mock.calls).toEqual([[NEXT_VERIFICATION]]);
+      });
+
+      it('returns the last attempt when an old form URL goes through several newer ones', async () => {
+        const verificationCallback = await renderSdk(jest.fn(), { language: 'uk' });
+        await loadWithoutAnswer(NEXT_FORM_URL, [MIDDLE_FORM_URL, NEXT_FORM_URL]);
+        await open(RESPONSE_URL);
+
+        expect(lastProps().source.uri).toBe(`${NEXT_FORM_URL}?reactNative=1&lang=uk`);
+        expect(formTokens()).toEqual([NEXT_FORM_TOKEN, NEXT_FORM_TOKEN]);
+        expect(verificationCallback.mock.calls).toEqual([[NEXT_VERIFICATION]]);
+      });
+
+      it('returns the new attempt when the applicant has completed it before the SDK answers', async () => {
+        const verificationCallback = await renderSdk();
+        await act(async () => {
+          const { onNavigationStateChange, onShouldStartLoadWithRequest } = lastProps();
+          onNavigationStateChange({ url: NEXT_FORM_URL });
+          onNavigationStateChange({ url: RESPONSE_URL });
+          onShouldStartLoadWithRequest({ url: NEXT_FORM_URL });
+          onShouldStartLoadWithRequest({ url: RESPONSE_URL });
+        });
+
+        expect(verificationCallback.mock.calls).toEqual([[NEXT_VERIFICATION]]);
+      });
+
+      it('does not take the end of the load of a previous attempt for the form on the screen', async () => {
+        await renderSdk(jest.fn(), { language: 'uk' });
+        await open(MIDDLE_FORM_URL);
+        await open(`https://forms.kycaid.com/${'cd'.repeat(18)}`);
+        act(() => finishLoad(`${MIDDLE_FORM_URL}?reactNative=1&lang=uk`));
+        await open(NEXT_FORM_URL);
+
+        expect(lastProps().source.uri).toBe(`${NEXT_FORM_URL}?reactNative=1&lang=uk`);
+      });
     });
 
     it('stays on it when a late event of the previous page comes', async () => {
