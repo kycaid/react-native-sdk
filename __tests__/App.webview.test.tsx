@@ -82,6 +82,10 @@ const navigate = (url: string, isTopFrame?: boolean, event: object = {}): boolea
 
 const finishLoad = (url = `${FORM_URL}?reactNative=1`) => lastProps().onLoadEnd?.({ nativeEvent: { url } });
 const commitLoad = (url = `${FORM_URL}?reactNative=1`) => lastProps().onLoadStart?.({ nativeEvent: { url } });
+const showPage = (url?: string) => {
+  commitLoad(url);
+  finishLoad(url);
+};
 
 describe('KYCAID WebView navigation and media policy', () => {
   const platform = Platform.OS;
@@ -556,7 +560,7 @@ describe('KYCAID WebView navigation and media policy', () => {
       'opens it with the parameters of the SDK and returns its verification on %s', async (os, isTopFrame) => {
         Platform.OS = os;
         const verificationCallback = await renderSdk(jest.fn(), { language: 'uk' });
-        act(() => finishLoad());
+        act(() => showPage());
 
         expect(await open(NEXT_FORM_URL, isTopFrame)).toBe(false);
         expect(lastProps().source.uri).toBe(`${NEXT_FORM_URL}?reactNative=1`);
@@ -603,7 +607,7 @@ describe('KYCAID WebView navigation and media policy', () => {
         Platform.OS = os;
         const verificationCallback = await renderSdk();
         await open(`https://forms2.example.com/${'ef'.repeat(18)}`, isTopFrame);
-        act(() => finishLoad(lastProps().source.uri));
+        act(() => showPage(lastProps().source.uri));
 
         expect(await open(NEXT_FORM_URL, isTopFrame)).toBe(false);
         await open(RESPONSE_URL, isTopFrame);
@@ -618,14 +622,14 @@ describe('KYCAID WebView navigation and media policy', () => {
       async (os, isTopFrame) => {
         Platform.OS = os;
         await renderSdk();
-        act(() => finishLoad());
+        act(() => showPage());
         const event = { title: 'Verification' };
 
         expect(navigateInAct(NEXT_FORM_URL, isTopFrame, event)).toBe(false);
         expect(navigateInAct(`https://kyc.example.org/${NEXT_FORM_TOKEN}`, isTopFrame, event)).toBe(true);
         expect(openURL).not.toHaveBeenCalled();
 
-        act(() => finishLoad(`https://kyc.example.org/${NEXT_FORM_TOKEN}`));
+        act(() => showPage(`https://kyc.example.org/${NEXT_FORM_TOKEN}`));
         expect(navigateInAct('https://bank.example.com/login', isTopFrame, event)).toBe(false);
         expect(openURL).toHaveBeenCalledWith('https://bank.example.com/login');
       });
@@ -648,11 +652,28 @@ describe('KYCAID WebView navigation and media policy', () => {
       const middleUrl = `https://forms.kycaid.com/${'ef'.repeat(18)}`;
 
       await open(middleUrl);
-      // Android reports the end of the load for a URL that the SDK has stopped.
-      act(() => finishLoad(middleUrl));
+      // Without an answer in time, Android shows the page that the SDK opens itself.
+      act(() => showPage(middleUrl));
       await open(NEXT_FORM_URL);
 
       expect(lastProps().source.uri).toBe(`${NEXT_FORM_URL}?reactNative=1&lang=uk`);
+    });
+
+    it.each([
+      ['the same host', NEXT_FORM_URL],
+      ['another host', `https://forms2.example.com/${NEXT_FORM_TOKEN}`],
+    ])('opens it on %s when the app passes the language during the first load on Android', async (_name, nextFormUrl) => {
+      Platform.OS = 'android';
+      await renderSdk();
+      await act(async () => {
+        renderer?.update(sdk({ language: 'uk' }));
+      });
+      // Android reports the end of the load that the URL with the language has replaced.
+      act(() => finishLoad());
+      await open(nextFormUrl);
+
+      expect(openURL).not.toHaveBeenCalled();
+      expect(lastProps().source.uri).toBe(`${nextFormUrl}?reactNative=1&lang=uk`);
     });
 
     it('takes a response_url that looks like a form URL for response_url', async () => {
@@ -736,6 +757,27 @@ describe('KYCAID WebView navigation and media policy', () => {
         });
 
         expect(verificationCallback.mock.calls).toEqual([[NEXT_VERIFICATION]]);
+      });
+
+      it.each([
+        ['the same host', NEXT_FORM_URL],
+        ['another host', `https://forms2.example.com/${NEXT_FORM_TOKEN}`],
+      ])('opens it on %s when the WebView does not listen to the questions yet', async (_name, nextFormUrl) => {
+        jest.useFakeTimers();
+
+        try {
+          const verificationCallback = await renderSdk(jest.fn(), { language: 'uk' });
+          await loadWithoutAnswer(nextFormUrl, []);
+          await act(async () => {
+            await jest.advanceTimersByTimeAsync(1);
+          });
+          await open(RESPONSE_URL);
+
+          expect(lastProps().source.uri).toBe(`${nextFormUrl}?reactNative=1&lang=uk`);
+          expect(verificationCallback.mock.calls).toEqual([[NEXT_VERIFICATION]]);
+        } finally {
+          jest.useRealTimers();
+        }
       });
 
       it('does not take the end of the load of a previous attempt for the form on the screen', async () => {

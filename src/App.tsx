@@ -139,10 +139,16 @@ const KYCaidComponent: FC<FormProps> = ({
     return !formToken || [form_token, getFormToken(form_url)].includes(formToken);
   }
 
-  // A new attempt is not opened here: this event can come before the older calls of onShouldStartLoadWithRequest.
+  const isFormLoading = () => !formShownRef.current && !verificationFailed;
+
   const onNavigationStateChange = (event: any) => {
     if (isSameUrl(event?.url, config.response_url)) {
       requestVerification();
+    } else if (!isPageOfAttempt(event?.url)) {
+      // Android shows the page of a new attempt when the app does not answer in time. This event can come before the
+      // older calls of onShouldStartLoadWithRequest, so they go first. The call for this page is lost when the WebView
+      // does not listen yet, right after the first render.
+      setTimeout(() => openNextAttempt({ url: event.url, title: event.title }, isFormLoading()), 0);
     }
   }
 
@@ -153,8 +159,7 @@ const KYCaidComponent: FC<FormProps> = ({
       return;
     }
 
-    // Android reports the end of the load for a stopped URL too. When the app does not answer in time, Android also
-    // loads the page of a new attempt, and asks onShouldStartLoadWithRequest about it later.
+    // When the app does not answer in time, Android shows the page of a new attempt before the SDK opens it.
     if (isSameUrl(url, stoppedRequestRef.current?.url) || !isPageOfAttempt(url)) {
       return;
     }
@@ -170,7 +175,7 @@ const KYCaidComponent: FC<FormProps> = ({
     const isPreviousTitle = request.title === stoppedRequestRef.current?.title && !!getFormToken(request.url);
     const pageShown = Platform.OS !== 'android' && !!request.title && !isPreviousTitle;
     const pageInUse = request.navigationType === 'click' || pageShown;
-    const formLoading = !formShownRef.current && !verificationFailed && !pageInUse;
+    const formLoading = isFormLoading() && !pageInUse;
 
     if (request.isTopFrame !== false && openNextAttempt(request, formLoading)) {
       return false;
@@ -224,9 +229,10 @@ const KYCaidComponent: FC<FormProps> = ({
       }}
       onShouldStartLoadWithRequest={onShouldStartLoadWithRequest}
       onNavigationStateChange={onNavigationStateChange}
-      // Android starts a load when the page is shown, iOS on every redirect before that.
+      // Android starts a load when the page is shown, and reports the end of a load that another one has replaced.
+      // iOS starts a load on every redirect before the page is shown.
       onLoadStart={Platform.OS === 'android' ? onFormShown : undefined}
-      onLoadEnd={onFormShown}
+      onLoadEnd={Platform.OS === 'android' ? undefined : onFormShown}
     />
   );
 }
