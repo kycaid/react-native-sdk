@@ -41,12 +41,12 @@ The SDK opens a form URL and authenticates with a `form_token`: a token for one 
 
 1. Your backend creates (or finds) the applicant and calls [`POST /forms/{form_id}/urls`](https://docs.kycaid.com/objects/forms/retrieve-form-url) with the `applicant_id` and a `redirect_url` in the body.
 2. Your backend returns `form_url` and `form_token` from the response to the app.
-3. The app passes them to the `KYCAID` component, with the same `redirect_url` as `response_url`.
+3. The app passes them to the `KYCAID` component, with the same `redirect_url` as `response_url`. Use one constant URL for every start: a form URL that the applicant has not completed yet can be returned again, with its first `redirect_url`.
 4. The applicant completes the form and taps **Complete** on its status page. The form opens this URL, and the SDK fetches the verification and calls `verificationCallback`.
 
 By default the form shows the status page and waits for the tap. To open the URL without it, turn on **Skip status page** in the settings of the form in the Dashboard. If the applicant closes the screen before the form opens the URL, `verificationCallback` is not called.
 
-If the form has **Allow new attempts** turned on, set the same URL as **Redirect URL** in the settings of the form too. A new attempt that the applicant starts with **Try again** takes the URL from there, not from the request of your server.
+If the form has **Allow new attempts** turned on, set the same URL as **Redirect URL** in the settings of the form too. A new attempt that the applicant starts with **Try again** takes the URL from there, not from the request of your server. It also has its own `form_token`, so `verificationCallback` still returns the first attempt: take the result of the new one from the [Verification completed](https://docs.kycaid.com/callbacks/verification-completed) callback on your server.
 
 > **Keep your API key on your server.** Anyone who has it can send requests on behalf of your project. Never put it in the app.
 
@@ -103,7 +103,7 @@ function App({ formUrl, formToken }) {
 }
 ```
 
-Render the component after you have `form_url` and `form_token`, in a container that has a height, for example `flex: 1`. On Android 15 and newer, an app with target SDK 35 also draws under the status bar, and `SafeAreaView` of React Native adds no padding there: add it yourself, for example with `react-native-safe-area-context`, or the status bar covers the top of the form. Without a valid `form_url` or without a `form_token` the SDK logs a `KycaidConfigError`, does not open the form and does not call the API. A form that is open does not change when you pass another `form_url` or `form_token`.
+Render the component after you have `form_url` and `form_token`, in a container that has a height, for example `flex: 1`. On Android 15 and newer, an app with target SDK 35 or newer also draws under the status bar, and `SafeAreaView` of React Native adds no padding there: add it yourself, for example with `react-native-safe-area-context`, or the status bar covers the top of the form. Without a valid `form_url` or without a `form_token` the SDK logs a `KycaidConfigError`, does not open the form and does not call the API. A form that is open does not change when you pass another `form_url` or `form_token`.
 
 The SDK sends the `form_token` in the `form-token` header. The form loads Cloudflare Turnstile from `https://challenges.cloudflare.com`.
 
