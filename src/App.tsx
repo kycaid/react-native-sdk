@@ -54,10 +54,12 @@ const KYCaidComponent: FC<FormProps> = ({
 
   useEffect(() => {
     if (verificationError && verificationRequestedRef.current) {
-      verificationRequestedRef.current = false;
       setVerificationFailed(true);
 
+      // The SDK loads the response page itself, and that load must not ask for the verification again. A deep link
+      // leaves the form open, so its next redirect can.
       if (config.response_url && !responsePageUrl) {
+        verificationRequestedRef.current = false;
         Linking.openURL(config.response_url).catch(() => undefined);
       }
     }
@@ -126,7 +128,7 @@ const KYCaidComponent: FC<FormProps> = ({
     return decision === 'allow';
   }
 
-  const formUrl = `${form.form_url}?reactNative=1${config.language ? `&lang=${config.language}` : ''}`;
+  const formUrl = `${form.form_url}${form.form_url.includes('?') ? '&' : '?'}reactNative=1${config.language ? `&lang=${config.language}` : ''}`;
 
   const sourceUrl = verificationFailed && responsePageUrl ? responsePageUrl : formUrl;
 
@@ -158,7 +160,7 @@ const KYCaidComponent: FC<FormProps> = ({
 }
 
 export const KYCAID: FC<Props> = (props): ReactElement | null => {
-  // The form stays as it was opened: form_url and form_token belong together, and a new URL would start the form again.
+  // form_url and form_token stay as they were at the start: they belong together, and a new URL would start the form again.
   const [form] = useState(props.config);
   const [configError] = useState(() => getConfigError(props.config));
   // A store per screen: a shared one shows the next screen the previous form and its result.

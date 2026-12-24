@@ -111,6 +111,15 @@ describe('KYCAID WebView navigation and media policy', () => {
     expect(lastProps().source.uri).toBe(`${FORM_URL}?reactNative=1`);
   });
 
+  it.each([
+    [`${FORM_URL}/?lang=uk`, undefined, `${FORM_URL}/?lang=uk&reactNative=1`],
+    [`${FORM_URL}/?lang=uk`, 'en', `${FORM_URL}/?lang=uk&reactNative=1&lang=en`],
+  ])('keeps the query of form_url %s with the language %s', async (formUrl, language, expected) => {
+    await renderSdk(jest.fn(), { form_url: formUrl, language });
+
+    expect(lastProps().source.uri).toBe(expected);
+  });
+
   it('plays the camera preview inline and keeps local files out of reach', async () => {
     await renderSdk();
 
@@ -344,9 +353,17 @@ describe('KYCAID WebView navigation and media policy', () => {
     });
 
     expect(statusRequests()).toHaveLength(3);
+    expect(lastProps().source.uri).toBe(RESPONSE_URL);
+
+    answerRequests();
+    await act(async () => {
+      expect(navigate(RESPONSE_URL, true)).toBe(true);
+      lastProps().onNavigationStateChange({ url: RESPONSE_URL });
+    });
+
+    expect(statusRequests()).toHaveLength(3);
     expect(verificationRequests()).toHaveLength(0);
     expect(verificationCallback).not.toHaveBeenCalled();
-    expect(lastProps().source.uri).toBe(RESPONSE_URL);
   });
 
   it('calls back when the form token gets its verification on a later attempt', async () => {
@@ -378,13 +395,12 @@ describe('KYCAID WebView navigation and media policy', () => {
     );
   });
 
-  it('fetches the verification again on the next response_url after every retry failed', async () => {
+  it('fetches the verification again on the next deep link after every retry failed', async () => {
     answerRequests({ verification: fail });
-    const verificationCallback = await renderSdk();
-    verificationCallback.mockClear();
+    const verificationCallback = await renderSdk(jest.fn(), { response_url: 'myapp://done' });
 
     await act(async () => {
-      navigate(RESPONSE_URL, true);
+      navigate('myapp://done', true);
       await new Promise((resolve) => setTimeout(resolve, 1200));
     });
 
@@ -393,7 +409,7 @@ describe('KYCAID WebView navigation and media policy', () => {
 
     answerRequests();
     await act(async () => {
-      navigate(RESPONSE_URL, true);
+      navigate('myapp://done', true);
     });
 
     expect(verificationRequests()).toHaveLength(4);
@@ -421,7 +437,7 @@ describe('KYCAID WebView navigation and media policy', () => {
       await new Promise((resolve) => setTimeout(resolve, 1200));
     });
 
-    expect(verificationRequests()).toHaveLength(6);
+    expect(verificationRequests()).toHaveLength(3);
     expect(lastProps().source.uri).toBe(RESPONSE_URL);
     expect(openURL).not.toHaveBeenCalled();
     expect(verificationCallback).not.toHaveBeenCalled();
