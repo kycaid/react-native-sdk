@@ -17,10 +17,10 @@ On iOS, run `cd ios && pod install` afterwards.
 
 ### Upgrading from 2.x
 
-SDK 3.0.0 opens the form by `form_url` and does not accept `api_token`:
+SDK 3.0.0 opens the form by `form_url`:
 
-1. Return `form_url` together with `form_token` from your backend, and pass both to the `KYCAID` component. `form_id` and `applicant_id` are not needed any more.
-2. Remove `api_token` from the app. With `api_token` in the config the SDK logs a `KycaidConfigError` and does not open the form. If your app has ever contained an `api_token`, rotate it in the dashboard.
+1. Return `form_url` together with `form_token` from your backend, and pass both to the `KYCAID` component.
+2. Keep only the fields from [Props](#props) in the config. `form_id` and `applicant_id` are not needed any more.
 3. Rebuild the app, because the SDK has new native code. On iOS, run `cd ios && pod install` first.
 4. Declare the collection of the device ID in the stores, see [Device identifier](#device-identifier).
 
@@ -35,33 +35,35 @@ $ npm uninstall @kycaid/react-native-webview
 
 If your app already uses `react-native-webview` for its own screens, it must be version 14.0.1 or newer within 14.x. Then follow [Upgrading from 2.x](#upgrading-from-2x). Apps on React Native older than 0.71 stay on SDK 1.x.
 
-## Security: never put your `api_token` in the app
+## How it works
 
-Your `api_token` is a full-access credential to your KYCAID account and it does not expire. Anything shipped in a mobile app, or sent from it, can be extracted by whoever holds the app. **Never embed your `api_token` in the app or send it to the device.**
+The SDK opens a form URL and authenticates with a `form_token`: a token for one applicant and one form. Your backend creates both with your [API key](https://docs.kycaid.com/api/getting-your-api-key).
 
-The SDK does not accept an `api_token`. It authenticates with a `form_token` instead: a token scoped to one applicant and one form, which your own backend mints with the `api_token`.
-
-1. Your backend creates (or finds) the applicant and calls [`POST /forms/{form_id}/urls`](https://docs.kycaid.com/objects/forms/retrieve-form-url) with your `api_token` and the `applicant_id` in the body.
+1. Your backend creates (or finds) the applicant and calls [`POST /forms/{form_id}/urls`](https://docs.kycaid.com/objects/forms/retrieve-form-url) with the `applicant_id` and a `redirect_url` in the body.
 2. Your backend returns `form_url` and `form_token` from the response to the app.
-3. The app passes them to the `KYCAID` component.
+3. The app passes them to the `KYCAID` component, with the same `redirect_url` as `response_url`.
+4. The applicant completes the form, and the form opens this URL. The SDK then fetches the verification and calls `verificationCallback`.
+
+> **Keep your API key on your server.** Anyone who has it can send requests on behalf of your project. Never put it in the app.
 
 Create a new form URL on your server for each start of the SDK. The SDK returns the verification of the `form_token` it was started with.
-
-> **Upgrading:** earlier versions of this guide asked for an `api_token` in the app. If your app has ever shipped one, switch to `form_url` and `form_token`, and rotate that `api_token` in the dashboard — it stays valid until you do.
 
 ## Usage
 
 Backend (example, Node.js):
 
 ```js
-// Runs on your server. The api_token never leaves it.
+// Runs on your server. The API key never leaves it.
 const response = await fetch(`https://api.kycaid.com/forms/${FORM_ID}/urls`, {
     method: 'POST',
     headers: {
-        'Authorization': `Token ${process.env.KYCAID_API_TOKEN}`,
+        'Authorization': `Token ${process.env.KYCAID_API_KEY}`,
         'Content-Type': 'application/json',
     },
-    body: JSON.stringify({ applicant_id: applicantId }),
+    body: JSON.stringify({
+        applicant_id: applicantId,
+        redirect_url: 'https://kyc.example.com/complete',
+    }),
 });
 if (!response.ok) throw new Error(`KYCAID form URL request failed: ${response.status}`);
 const { form_url, form_token } = await response.json();
@@ -82,11 +84,13 @@ function App({ formUrl, formToken }) {
     };
 
     return (
-        <SafeAreaView>
+        <SafeAreaView style={{ flex: 1 }}>
             <KYCAID
                 config={{
                     form_url: formUrl,
-                    form_token: formToken
+                    form_token: formToken,
+                    // The same URL as redirect_url on your server.
+                    response_url: 'https://kyc.example.com/complete',
                 }}
                 verificationCallback={handleVerificationCallback}
             />
@@ -95,9 +99,25 @@ function App({ formUrl, formToken }) {
 }
 ```
 
-Render the component after you have both values. Without a valid `form_url` or without a `form_token` the SDK logs a `KycaidConfigError`, does not open the form and does not call the API. A form that is open does not change when you pass another `form_url` or `form_token`.
+Render the component after you have `form_url` and `form_token`, in a container that has a height, for example `flex: 1`. Without a valid `form_url` or without a `form_token` the SDK logs a `KycaidConfigError`, does not open the form and does not call the API. A form that is open does not change when you pass another `form_url` or `form_token`.
 
 The SDK sends the `form_token` in the `form-token` header. The form loads Cloudflare Turnstile from `https://challenges.cloudflare.com`.
+
+The status in `verificationCallback` can still change after the applicant completes the form. Take the final result on your server from the [callbacks](https://docs.kycaid.com/callbacks/verification-completed).
+
+### App permissions
+
+The form takes photos and video, so declare the permissions in your app.
+
+iOS, `Info.plist`: `NSCameraUsageDescription`, `NSMicrophoneUsageDescription` and `NSPhotoLibraryUsageDescription`, each with a text for the applicant.
+
+Android, `AndroidManifest.xml`:
+
+```xml
+<uses-permission android:name="android.permission.CAMERA" />
+<uses-permission android:name="android.permission.RECORD_AUDIO" />
+<uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
+```
 
 ### Device identifier
 
@@ -133,12 +153,12 @@ Value of `form_url` from the response of `POST /forms/{form_id}/urls`. The proto
 `form_token` (Required)
 *string (36)*
 
-Value of `form_token` from the same response. Never pass your `api_token` to the app.
+Value of `form_token` from the same response.
 
 `response_url`
 *string*
 
-When the form navigates to this URL, the SDK fetches the verification and calls `verificationCallback`. The page itself is loaded only if the verification could not be fetched; an app deep link (`myapp://done`) is then opened through the system instead. Without `response_url` the callback is not called, and a redirect from the form to another origin opens in the system browser.
+The `redirect_url` that your server sent in `POST /forms/{form_id}/urls`. When the form navigates to this URL, the SDK fetches the verification and calls `verificationCallback`. The page itself is loaded only if the verification could not be fetched; an app deep link (`myapp://done`) is then opened through the system instead. Without `response_url` the callback is not called, and a redirect from the form to another origin opens in the system browser.
 
 `language`
 *string*
@@ -148,7 +168,7 @@ Form language code.
 `verificationCallback`
 *function*
 
-The callback which triggered when the form was completed by the applicant.
+Called with the data of the verification (`verification_id`, `status` and other fields) after the form opens `response_url`.
 
 ## Example app
 
@@ -164,6 +184,5 @@ $ npm run run:ios       # or: npm run run:android
 
 ## Documentation
 
-[Additional API reference](https://www.npmjs.com/package/react-native-create-lib)   
-    
-   
+- [Form integration](https://docs.kycaid.com/guides/form-integration)
+- [Retrieve form URL](https://docs.kycaid.com/objects/forms/retrieve-form-url)

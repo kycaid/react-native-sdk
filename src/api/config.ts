@@ -19,7 +19,7 @@ export interface Config {
   form_id?: string;
 }
 
-// An app written in JavaScript, or for SDK 2.x, can still pass api_token. Its value must not reach the log.
+// An app written in JavaScript can pass any field. The value of an API key must not reach the log.
 export const getConfigError = (config: Config & { api_token?: unknown }): KycaidConfigError | undefined => {
   if (config.api_token) {
     return new KycaidConfigError('api_token is not supported. Remove it from the app, create form_url and form_token on your server with POST /forms/{form_id}/urls and pass them to the SDK.');
