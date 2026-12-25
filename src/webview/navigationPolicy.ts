@@ -21,6 +21,8 @@ const DEFAULT_PORTS: Record<string, string> = { http: '80', https: '443' };
 const WEB_SCHEMES = ['http', 'https'];
 const BLOCKED_SCHEMES = ['about', 'blob', 'data', 'file', 'javascript'];
 const ALLOWED_TOP_FRAME_URLS = ['about:blank'];
+// The forms app takes the form token from the path: https://forms.kycaid.com/<form_token>
+const FORM_TOKEN_PATH_PATTERN = /^\/([0-9a-f-]{36})\/?(?:[?#]|$)/i;
 
 export const getScheme = (url: string): string => {
   const match = URL_PATTERN.exec(url || '');
@@ -46,6 +48,13 @@ export const getOrigin = (url: string): string => {
   return port && port !== DEFAULT_PORTS[scheme]
     ? `${scheme}://${host}:${port}`
     : `${scheme}://${host}`;
+};
+
+export const getFormToken = (url: string): string => {
+  const match = URL_PATTERN.exec(url || '');
+  const [, formToken = ''] = (match && FORM_TOKEN_PATH_PATTERN.exec(url.slice(match[0].length))) || [];
+
+  return formToken;
 };
 
 const normalizeUrl = (url: string): string => {
